@@ -16,6 +16,7 @@ import { db } from "@/lib/firebase";
 import { createLaundryOrder } from "@/lib/repositories";
 import { LaundryPricingSchema } from "@/lib/schemas";
 import { allowsSteamIron, selectableCategories } from "./estimate";
+import { fallbackLaundryItems, restoreLaundryItems } from "./draft";
 import {
     DEFAULT_CAMPUS_CONFIG,
     COLLECTIONS,
@@ -78,20 +79,17 @@ export default function LaundryPage() {
     }, [formData.name, formData.phone, formData.location]);
 
     const [items, setItems] = useState<LaundryItemDraft[]>(() => {
-        const fallbackItems: LaundryItemDraft[] = [
-            { id: Date.now(), name: "", quantity: 1, categoryId: "", steamIron: false },
-        ];
-
-        if (typeof window === "undefined") return fallbackItems;
+        if (typeof window === "undefined") return fallbackLaundryItems();
 
         const savedItems = localStorage.getItem("pumato_laundry_items");
-        if (!savedItems) return fallbackItems;
+        if (!savedItems) return fallbackLaundryItems();
 
         try {
-            return JSON.parse(savedItems);
+            // Drafts saved by the old quantity input can hold strings; restore numbers.
+            return restoreLaundryItems(JSON.parse(savedItems));
         } catch (e) {
             console.error("Failed to parse saved laundry items", e);
-            return fallbackItems;
+            return fallbackLaundryItems();
         }
     });
     // Estimated kg per wash type, keyed by category id.
@@ -312,7 +310,7 @@ export default function LaundryPage() {
 
         // Clear only the laundry items, keeping user details
         localStorage.removeItem("pumato_laundry_items");
-        setItems([{ id: Date.now(), name: "", quantity: 1, categoryId: "", steamIron: false }]);
+        setItems(fallbackLaundryItems());
 
         let message = `*New Laundry Pickup Request* 🧺\n\n`;
         message += `*Customer Details:*\n`;

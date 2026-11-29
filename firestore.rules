@@ -194,6 +194,10 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/riders/$(request.auth.uid)).data.campusId == campusId;
     }
 
+    function isApprovedRider() {
+      return get(/databases/$(database)/documents/riders/$(request.auth.uid)).data.status == 'approved';
+    }
+
     match /riders/{uid} {
       allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
       allow create: if request.auth != null && request.auth.uid == uid
@@ -253,13 +257,10 @@ service cloud.firestore {
         && request.resource.data.status == 'pending'
         && isText(request.resource.data.campusId, 40)
         && request.resource.data.riderPreference in ['any', 'female']
-        // A ride now is always for one passenger; only scheduled rides take two.
+        // Every ride carries exactly one passenger, now or scheduled.
         && (!('passengers' in request.resource.data)
             || (request.resource.data.passengers is int
-                && request.resource.data.passengers >= 1
-                && request.resource.data.passengers <= 2
-                && (('scheduledFor' in request.resource.data)
-                    || request.resource.data.passengers == 1)))
+                && request.resource.data.passengers == 1))
         && (!('scheduledFor' in request.resource.data) || isValidSchedule(request.resource.data))
         // A ride now only: where they are when booking isn't where they'll be later.
         && (!('pickupLocation' in request.resource.data)
@@ -293,9 +294,9 @@ service cloud.firestore {
         && request.resource.data.fare is int
         && request.resource.data.fare - resource.data.fare in [5, 10, 15];
 
-      // The user cancels their ride — freely while it waits for a pilot, and
-      // once a rider has accepted only inside the minute-long confirm window,
-      // before the ride confirms itself. userCanCancel in lib/rides.ts mirrors this.
+      // The user cancels freely while waiting, for a scheduled ride until its
+      // pilot completes it, and for a ride now inside its minute-long window.
+      // userCanCancel in lib/rides.ts mirrors this.
       allow update: if request.auth != null
         && resource.data.userId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])
@@ -303,9 +304,10 @@ service cloud.firestore {
         && request.resource.data.cancelledAt == request.time
         && ((resource.data.status == 'pending')
             || (resource.data.status == 'accepted'
-                && !('userConfirmedAt' in resource.data)
-                && 'acceptedAt' in resource.data
-                && resource.data.acceptedAt > request.time - duration.value(60, 's')));
+                && ((resource.data.get('scheduledFor', null) is timestamp)
+                    || (!('userConfirmedAt' in resource.data)
+                        && 'acceptedAt' in resource.data
+                        && resource.data.acceptedAt > request.time - duration.value(60, 's')))));
 
       // The signed-in user rates the rider of their completed ride, once.
       // RideRatingSchema in lib/schemas/rides.ts.
@@ -321,7 +323,12 @@ service cloud.firestore {
       // Accept: an approved, online rider who isn't ON RIDE takes a pending ride.
       // The transaction in acceptRide plus the `pending` check make the first
       // rider win; both contact numbers and the rating are snapshotted here.
-      allow update: if isRider() && isOnlineRider()
+      allow update: if isRider() && isApprovedRider()
+        // Rides now need an online pilot who isn't ON RIDE. A scheduled ride can
+        // be claimed by any approved pilot on its campus, even while offline.
+        && (resource.data.get('scheduledFor', null) is timestamp
+            ? isRiderCampus(resource.data.campusId)
+            : isOnlineRider())
         && resource.data.status == 'pending'
         && (resource.data.get('riderPreference', 'any') == 'any' || isFemaleRider())
         && request.resource.data.diff(resource.data).affectedKeys()

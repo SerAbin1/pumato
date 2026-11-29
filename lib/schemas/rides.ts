@@ -199,7 +199,27 @@ export const RideRequestSchema = z
     .refine(
         (r) => r.scheduledFor === undefined || r.pickupLocation === undefined,
         "Only a ride now can share a pickup pin"
+    )
+    // A scheduled ride always carries exactly one passenger; only rides now can share.
+    .refine(
+        (r) => r.scheduledFor === undefined || r.passengers === undefined || r.passengers === 1,
+        "Scheduled rides are for one passenger"
     );
+
+/** A pilot cancellation, logged by the function for admin review. */
+export const RideCancellationSchema = z.object({
+    requestId: z.string(),
+    riderUid: z.string(),
+    riderName: z.string(),
+    reason: z.string(),
+    urgent: z.boolean(),
+    cancelledAt: z.any(),
+    scheduledFor: z.any().optional(),
+    pickupName: z.string(),
+    dropName: z.string(),
+    userId: z.string().nullable().optional(),
+    campusId: z.string(),
+});
 
 /**
  * A ride the rider completed, as their browser keeps it for history and

@@ -11,12 +11,11 @@ import { getFcmTokensByUids } from "./fcm-tokens";
 import { DAY_MS, IST_TIME_ZONE } from "./ist";
 import { notifyAdminTelegram } from "./admin-telegram";
 import {
+    acceptedNotificationBody,
     affectsAvailability,
     availabilityByCampus,
     completionChanged,
-    DEFAULT_SCHEDULE,
     fareIncrease,
-    formatRideTime,
     inAudience,
     isPilotAvailable,
     isPilotCancelReason,
@@ -28,10 +27,11 @@ import {
     pushAudience,
     rideJustConfirmed,
     rideRequestBody,
+    SCHEDULED_AUTO_CANCEL_MINUTES,
     USER_CONFIRM_MINUTES,
     waitlistByCampus,
 } from "./ride-flow";
-import type { PushAudience, SweepAction, SweepSchedule } from "./ride-flow";
+import type { PushAudience } from "./ride-flow";
 
 const db = getFirestore();
 const messaging = getMessaging();
@@ -71,7 +71,9 @@ async function pushRiders({ campusId, onlineOnly, gender }: PushAudience, push: 
     const snap = await riders.get();
     await pushUids(
         snap.docs
-            .filter((doc) => isPilotAvailable(doc.data()))
+            // Ride-now pushes go to available pilots; a scheduled request also
+            // reaches approved pilots who are offline or already on a ride.
+            .filter((doc) => !onlineOnly || isPilotAvailable(doc.data()))
             .filter((doc) => inAudience(doc.data(), gender))
             .map((doc) => doc.id),
         push
@@ -197,11 +199,22 @@ export const onRideRequestUpdated = onDocumentUpdated(
         // Acceptance tells the customer who's coming, with a call link and a
         // minute to cancel. No extra confirm step; the pilot closes the ride.
         if (before.status === "pending" && after.status === "accepted" && after.userId) {
+            const scheduled = after.scheduledFor !== undefined;
             await pushUids([after.userId], {
-                title: `${after.riderName ?? "Your pilot"} accepted your ride`,
-                body: acceptedBody(after),
+                title: scheduled
+                    ? "Scheduled ride: pilot found"
+                    : `${after.riderName ?? "Your pilot"} accepted your ride`,
+                body: scheduled
+                    ? acceptedNotificationBody({
+                          riderName: after.riderName as string | undefined,
+                          riderRating: after.riderRating as number | undefined,
+                          riderPhoneMasked: after.riderPhoneMasked as string | undefined,
+                          ...rideOf(after),
+                      })
+                    : acceptedBody(after),
                 tag: "ride-accepted",
-                ttl: 5 * 60,
+                // A scheduled ride can be booked days ahead; a ride now is time-critical.
+                ttl: scheduled ? SCHEDULED_AUTO_CANCEL_MINUTES * 60 : 5 * 60,
                 targetUrl: USER_URL,
             });
         }
@@ -282,129 +295,59 @@ async function countRating(
     }
 }
 
-/** Applies the sweep's decision to one ride, re-read in a transaction so a rider's confirm isn't lost. */
-async function sweepRide(
-    ref: DocumentReference,
-    now: Date,
-    schedule: SweepSchedule
-): Promise<{ action: SweepAction; data: DocumentData } | null> {
+/**
+ * Expires one still-pending scheduled ride, re-read in a transaction so a
+ * pilot's accept isn't lost between the query and the write.
+ */
+async function sweepRide(ref: DocumentReference, now: Date): Promise<DocumentData | null> {
     return db.runTransaction(async (tx) => {
-        const data = (await tx.get(ref)).data();
-        if (!data || (data.status !== "pending" && data.status !== "accepted")) return null;
+        const snap = await tx.get(ref);
+        const data = snap.data();
+        if (!data || data.status !== "pending") return null;
         const scheduledFor = toDate(data.scheduledFor);
-        if (!scheduledFor) return null;
-
-        const action = planScheduledRide(
-            {
-                status: data.status,
-                scheduledFor,
-                acceptedAt: toDate(data.acceptedAt),
-                broadcastAt: toDate(data.broadcastAt),
-                confirmRequestedAt: toDate(data.confirmRequestedAt),
-                riderConfirmedAt: toDate(data.riderConfirmedAt),
-            },
-            now,
-            schedule
-        );
-        const at = Timestamp.fromDate(now);
-        switch (action) {
-            case "broadcast":
-                tx.update(ref, { broadcastAt: at });
-                break;
-            case "remind":
-                tx.update(ref, { confirmRequestedAt: at });
-                break;
-            case "autoConfirm":
-                tx.update(ref, {
-                    confirmRequestedAt: data.acceptedAt,
-                    riderConfirmedAt: data.acceptedAt,
-                });
-                break;
-            case "release":
-                tx.update(ref, {
-                    status: "pending",
-                    riderUid: FieldValue.delete(),
-                    riderName: FieldValue.delete(),
-                    riderPhoneMasked: FieldValue.delete(),
-                    riderPhone: FieldValue.delete(),
-                    riderRating: FieldValue.delete(),
-                    riderRatingCount: FieldValue.delete(),
-                    acceptedAt: FieldValue.delete(),
-                    userConfirmedAt: FieldValue.delete(),
-                    confirmRequestedAt: FieldValue.delete(),
-                    broadcastAt: at,
-                });
-                break;
-            case "expire":
-                tx.update(ref, { status: "expired" });
-                break;
+        if (!scheduledFor || !planScheduledRide({ status: data.status, scheduledFor }, now)) {
+            return null;
         }
-        return action && { action, data };
+        tx.update(ref, { status: "expired", expiredAt: Timestamp.fromDate(now) });
+        return data;
     });
 }
 
-async function notifySweep(action: SweepAction, data: DocumentData, schedule: SweepSchedule) {
-    const ride = rideOf(data);
-    const when = ride.scheduledFor ? formatRideTime(ride.scheduledFor) : "";
-    const rebroadcast = () =>
-        pushRiders(pushAudience("rebroadcast", ride), {
-            ...requestPush(data, "Scheduled ride needs a pilot"),
-            ttl: schedule.reminderMinutes * 60,
-        });
-
-    switch (action) {
-        case "broadcast":
-            await rebroadcast();
-            break;
-        case "remind":
-            await pushUids([data.riderUid], {
-                title: "Confirm your scheduled ride",
-                body: `${ride.pickupName} → ${ride.dropName} at ${when}. Confirm within ${schedule.confirmMinutes} min or it goes to other pilots.`,
-                tag: "ride-confirm",
-                ttl: schedule.confirmMinutes * 60,
-            });
-            break;
-        case "release":
-            await Promise.all([
-                pushUids([data.riderUid], {
-                    title: "Ride released",
-                    body: `You didn't confirm ${ride.pickupName} → ${ride.dropName} at ${when}, so it went to other pilots.`,
-                    tag: "ride-released",
-                    ttl: 60 * 60,
-                }),
-                rebroadcast(),
-            ]);
-            break;
-    }
+/** Tells the customer their scheduled ride was cancelled for lack of a pilot. */
+async function notifyExpired(data: DocumentData) {
+    if (!data.userId) return;
+    await pushUids([data.userId], {
+        title: "No pilot found",
+        body: `${rideRequestBody(rideOf(data))} · Nobody accepted ${SCHEDULED_AUTO_CANCEL_MINUTES} min before pickup. Try another time.`,
+        tag: "ride-expired",
+        ttl: SCHEDULED_AUTO_CANCEL_MINUTES * 60,
+        targetUrl: USER_URL,
+    });
 }
 
 /**
- * Runs scheduled rides through their last stretch (see planScheduledRide):
- * reminds and releases the accepted rider, re-pushes unclaimed rides, and
- * expires the ones nobody took.
+ * Cancels scheduled rides nobody accepted by 30 minutes before pickup. An
+ * accepted ride is locked to its pilot and is never touched by this sweep.
  */
 export const sweepScheduledRides = onSchedule(
     { schedule: "every 1 minutes", timeZone: IST_TIME_ZONE },
     async () => {
         const now = new Date();
-        const settings = await db.collection("site_content").doc("rides_settings").get();
-        const schedule: SweepSchedule = { ...DEFAULT_SCHEDULE, ...settings.data()?.schedule };
-
         const due = await db
             .collection("ride_requests")
-            .where("status", "in", ["pending", "accepted"])
+            .where("status", "==", "pending")
             .where(
                 "scheduledFor",
                 "<=",
-                Timestamp.fromMillis(now.getTime() + schedule.reminderMinutes * 60_000)
+                Timestamp.fromMillis(now.getTime() + SCHEDULED_AUTO_CANCEL_MINUTES * 60_000)
             )
             .where("scheduledFor", ">=", Timestamp.fromMillis(now.getTime() - DAY_MS))
             .get();
 
         await Promise.allSettled(
             due.docs.map(async (doc) => {
-                const result = await sweepRide(doc.ref, now, schedule);
-                if (result) await notifySweep(result.action, result.data, schedule);
+                const expired = await sweepRide(doc.ref, now);
+                if (expired) await notifyExpired(expired);
             })
         );
     }
@@ -518,6 +461,9 @@ export const autoConfirmAcceptedRides = onSchedule(
             snap.docs.map((doc) =>
                 db.runTransaction(async (tx) => {
                     const fresh = await tx.get(doc.ref);
+                    // A scheduled ride has no customer confirm step; its pilot
+                    // completes it from the pickup time.
+                    if (fresh.get("scheduledFor")) return;
                     const due =
                         planUserConfirmation(
                             {

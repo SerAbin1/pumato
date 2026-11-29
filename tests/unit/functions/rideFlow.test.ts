@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vite-plus/test";
 import {
+    acceptedNotificationBody,
     affectsAvailability,
     availabilityByCampus,
+    canPilotComplete,
     completionChanged,
     fareIncrease,
     formatRideTime,
@@ -9,6 +11,7 @@ import {
     isPilotAvailable,
     isPilotCancelReason,
     isRevealablePhone,
+    isUrgentCancellation,
     maskPhone,
     newRating,
     pilotCancelLog,
@@ -21,66 +24,68 @@ import {
 } from "../../../functions/src/ride-flow";
 import type { SweepRide } from "../../../functions/src/ride-flow";
 
-// Ride at 16:30 IST; with a 30-minute reminder the sweep acts from 16:00.
-const SCHEDULE = { reminderMinutes: 30, confirmMinutes: 15 };
+// Ride at 16:30 IST; an unaccepted ride is auto-cancelled from 16:00.
 const at = (hhmm: string) => new Date(`2026-10-25T${hhmm}:00+05:30`);
 const ride = (extra: Partial<SweepRide> = {}): SweepRide => ({
     status: "pending",
     scheduledFor: at("16:30"),
     ...extra,
 });
-const plan = (r: SweepRide, now: string) => planScheduledRide(r, at(now), SCHEDULE);
+const plan = (r: SweepRide, now: string) => planScheduledRide(r, at(now));
 
 describe("planScheduledRide: nobody has accepted", () => {
-    it("waits until the reminder time", () => {
+    it("waits until 30 minutes before the pickup time", () => {
         expect(plan(ride(), "15:59")).toBeNull();
     });
 
-    it("pushes every online rider again at the reminder time", () => {
-        expect(plan(ride(), "16:00")).toBe("broadcast");
-    });
-
-    it("pushes only once", () => {
-        expect(plan(ride({ broadcastAt: at("16:00") }), "16:10")).toBeNull();
-    });
-
-    it("expires an hour after the ride's time", () => {
-        expect(plan(ride({ broadcastAt: at("16:00") }), "17:29")).toBeNull();
-        expect(plan(ride({ broadcastAt: at("16:00") }), "17:30")).toBe("expire");
+    it("auto-cancels at 30 minutes before the pickup time", () => {
+        expect(plan(ride(), "16:00")).toBe("expire");
+        expect(plan(ride(), "16:01")).toBe("expire");
     });
 });
 
 describe("planScheduledRide: a rider has accepted", () => {
-    const accepted = (extra: Partial<SweepRide> = {}) =>
-        ride({ status: "accepted", acceptedAt: at("09:00"), ...extra });
+    it("never auto-cancels a locked ride, even after its time", () => {
+        expect(plan(ride({ status: "accepted" }), "15:59")).toBeNull();
+        expect(plan(ride({ status: "accepted" }), "16:00")).toBeNull();
+        expect(plan(ride({ status: "accepted" }), "18:00")).toBeNull();
+    });
+});
 
-    it("waits until the reminder time", () => {
-        expect(plan(accepted(), "15:59")).toBeNull();
+describe("isUrgentCancellation", () => {
+    it("is urgent inside the 30 minutes before pickup, including after the time", () => {
+        expect(isUrgentCancellation(at("16:30"), at("16:00"))).toBe(true);
+        expect(isUrgentCancellation(at("16:30"), at("16:31"))).toBe(true);
     });
 
-    it("asks the rider to confirm at the reminder time", () => {
-        expect(plan(accepted(), "16:00")).toBe("remind");
+    it("is not urgent when the pilot cancels earlier", () => {
+        expect(isUrgentCancellation(at("16:30"), at("15:59"))).toBe(false);
     });
+});
 
-    it("counts a rider who accepted after the reminder time as confirmed", () => {
-        expect(plan(accepted({ acceptedAt: at("16:05") }), "16:06")).toBe("autoConfirm");
+describe("canPilotComplete", () => {
+    it("is disabled until the scheduled pickup time arrives", () => {
+        expect(canPilotComplete(at("16:30"), at("16:29"))).toBe(false);
+        expect(canPilotComplete(at("16:30"), at("16:30"))).toBe(true);
+        expect(canPilotComplete(at("16:30"), at("16:31"))).toBe(true);
     });
+});
 
-    it("gives the rider the confirm window", () => {
-        expect(plan(accepted({ confirmRequestedAt: at("16:00") }), "16:14")).toBeNull();
-    });
+describe("acceptedNotificationBody", () => {
+    const acceptedRide = {
+        riderName: "Ravi",
+        riderRating: 4.8,
+        riderPhoneMasked: "98******10",
+        pickupName: "Gate 1",
+        dropName: "Library",
+        fare: null,
+        scheduledFor: at("16:30"),
+    };
 
-    it("releases the ride when the rider doesn't confirm in time", () => {
-        expect(plan(accepted({ confirmRequestedAt: at("16:00") }), "16:15")).toBe("release");
-    });
-
-    it("leaves a confirmed ride alone", () => {
-        const confirmed = accepted({
-            confirmRequestedAt: at("16:00"),
-            riderConfirmedAt: at("16:03"),
-        });
-        expect(plan(confirmed, "16:20")).toBeNull();
-        expect(plan(confirmed, "18:00")).toBeNull();
+    it("names the pilot and tells the customer to call for a scheduled ride", () => {
+        expect(acceptedNotificationBody(acceptedRide)).toBe(
+            "Ravi · 4.8★ · 98******10 accepted your ride Gate 1 → Library · Sun 25 Oct, 4:30 PM. Open the app to call Ravi."
+        );
     });
 });
 

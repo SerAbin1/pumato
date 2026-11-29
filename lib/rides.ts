@@ -138,6 +138,9 @@ export { PILOT_CANCEL_REASONS };
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
+/** Mirrors SCHEDULED_AUTO_CANCEL_MINUTES in functions/src/ride-flow.ts. */
+export const SCHEDULED_AUTO_CANCEL_MINUTES = 30;
+
 /** Whether a ride can be booked for `at`: past the minimum lead, within max days ahead. */
 export const isSchedulable = (at: Date, now: Date, schedule: RideSchedule) =>
     scheduleProblem(at, now, schedule) === null;
@@ -374,6 +377,34 @@ export const secondsToCancelAfterAccept = (
 /** True when the pilot is locked onto a ride and cannot take another one. */
 export const isOnRide = (rider: { onRide?: boolean } | null | undefined) => rider?.onRide === true;
 
+/** When an unaccepted scheduled ride is auto-cancelled: 30 minutes before pickup. */
+export const scheduledAutoCancelDeadline = (ride: { scheduledFor?: Stamp }) => {
+    const at = scheduledTime(ride);
+    return at ? new Date(at.getTime() - SCHEDULED_AUTO_CANCEL_MINUTES * MINUTE_MS) : null;
+};
+
+/** Seconds left before the sweep cancels a pending scheduled ride, or null once it's too late. */
+export const secondsToScheduledCancel = (
+    ride: { status?: string; scheduledFor?: Stamp },
+    now: Date
+) => {
+    if (ride.status !== "pending") return null;
+    const deadline = scheduledAutoCancelDeadline(ride);
+    if (!deadline) return null;
+    const left = Math.ceil((deadline.getTime() - now.getTime()) / 1000);
+    return left > 0 ? left : null;
+};
+
+/** Whether the pilot may mark an accepted scheduled ride complete (backend enforces it too). */
+export const canPilotComplete = (
+    ride: { status?: string; scheduledFor?: Stamp },
+    now: Date
+): boolean => {
+    if (ride.status !== "accepted") return false;
+    const at = scheduledTime(ride);
+    return !!at && at.getTime() <= now.getTime();
+};
+
 /**
  * Whether the pilot may end a confirmed scheduled ride. The pilot still has to
  * press Complete — confirmation alone doesn't end it. Ride-now rides have no
@@ -402,7 +433,12 @@ export const userCanCancel = (
     },
     now: Date
 ): boolean => {
-    if (ride.status === "accepted") return secondsToConfirm(ride, now) !== null;
+    if (ride.status === "accepted") {
+        // A scheduled ride has no customer cancel window: they can cancel until
+        // the pilot completes it. A ride now closes its window after one minute.
+        if (scheduledTime(ride)) return true;
+        return secondsToConfirm(ride, now) !== null;
+    }
     if (ride.status !== "pending") return false;
     const at = scheduledTime(ride);
     return !at || at > now;

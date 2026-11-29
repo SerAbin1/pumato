@@ -95,6 +95,14 @@ describe("RideRequestSchema", () => {
         ).toBe(false);
     });
 
+    it("fixes a scheduled ride to one passenger", () => {
+        const scheduled = { ...request, scheduledFor: new Date() };
+        expect(RideRequestSchema.safeParse(scheduled).success).toBe(true);
+        expect(RideRequestSchema.safeParse({ ...scheduled, passengers: 1 }).success).toBe(true);
+        expect(RideRequestSchema.safeParse({ ...scheduled, passengers: 2 }).success).toBe(false);
+        expect(RideRequestSchema.safeParse({ ...request, passengers: 2 }).success).toBe(true);
+    });
+
     it("accepts a ride now with the guest's exact pickup pin", () => {
         const pinned = { ...request, pickupLocation: { lat: 9.5916, lng: 76.5222, accuracy: 25 } };
         expect(RideRequestSchema.safeParse(pinned).success).toBe(true);

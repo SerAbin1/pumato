@@ -7,59 +7,40 @@ import { IST_TIME_ZONE } from "./ist";
 
 const MINUTE_MS = 60_000;
 
-// A scheduled ride nobody took is dropped this long after its time.
-const EXPIRE_AFTER_MS = 60 * MINUTE_MS;
-
-/** Mirrors DEFAULT_RIDE_SCHEDULE in lib/rides.ts, for settings saved before it existed. */
-export const DEFAULT_SCHEDULE: SweepSchedule = { reminderMinutes: 30, confirmMinutes: 15 };
-
-export interface SweepSchedule {
-    reminderMinutes: number;
-    confirmMinutes: number;
-}
+/** An unaccepted scheduled ride is cancelled this long before its pickup time. */
+export const SCHEDULED_AUTO_CANCEL_MINUTES = 30;
 
 /** A scheduled ride as the sweep reads it, timestamps already converted. */
 export interface SweepRide {
     status: "pending" | "accepted";
     scheduledFor: Date;
-    acceptedAt?: Date;
-    broadcastAt?: Date;
-    confirmRequestedAt?: Date;
-    riderConfirmedAt?: Date;
 }
 
-export type SweepAction = "broadcast" | "remind" | "autoConfirm" | "release" | "expire";
+export type SweepAction = "expire";
 
 /**
  * What the sweep should do to a scheduled ride now, or null.
  *
- * From `reminderMinutes` before the ride, an unclaimed ride is pushed to
- * online riders again, and the accepted rider is asked to confirm. A rider who
- * doesn't confirm within `confirmMinutes` loses it, and it goes back to everyone.
+ * An unaccepted ride is cancelled 30 minutes before pickup: after that there
+ * isn't enough time to find and contact a pilot. An accepted ride is locked to
+ * its pilot — only they can cancel it or mark it complete.
  */
-export function planScheduledRide(
-    ride: SweepRide,
-    now: Date,
-    schedule: SweepSchedule
-): SweepAction | null {
-    const t = now.getTime();
-    const reminderAt = ride.scheduledFor.getTime() - schedule.reminderMinutes * MINUTE_MS;
-
-    if (ride.status === "pending") {
-        if (t >= ride.scheduledFor.getTime() + EXPIRE_AFTER_MS) return "expire";
-        if (!ride.broadcastAt && t >= reminderAt) return "broadcast";
-        return null;
-    }
-
-    if (ride.riderConfirmedAt) return null;
-    if (ride.confirmRequestedAt) {
-        const deadline = ride.confirmRequestedAt.getTime() + schedule.confirmMinutes * MINUTE_MS;
-        return t >= deadline ? "release" : null;
-    }
-    if (t < reminderAt) return null;
-    // Taking the ride this close to its time is confirmation enough.
-    return ride.acceptedAt && ride.acceptedAt.getTime() >= reminderAt ? "autoConfirm" : "remind";
+export function planScheduledRide(ride: SweepRide, now: Date): SweepAction | null {
+    if (ride.status !== "pending") return null;
+    const deadline = ride.scheduledFor.getTime() - SCHEDULED_AUTO_CANCEL_MINUTES * MINUTE_MS;
+    return now.getTime() >= deadline ? "expire" : null;
 }
+
+/** Whether a pilot cancellation is urgent enough to page the admins. */
+export const isUrgentCancellation = (
+    scheduledFor: Date,
+    now: Date,
+    minutes = SCHEDULED_AUTO_CANCEL_MINUTES
+) => now.getTime() >= scheduledFor.getTime() - minutes * MINUTE_MS;
+
+/** Only the pilot can complete a scheduled ride, and not before its pickup time. */
+export const canPilotComplete = (scheduledFor: Date, now: Date) =>
+    now.getTime() >= scheduledFor.getTime();
 
 export type RidePreference = "any" | "female";
 
@@ -129,6 +110,41 @@ export function rideRequestBody(ride: {
     ]
         .filter(Boolean)
         .join(" · ");
+}
+
+interface AcceptedNotificationRide {
+    riderName?: string;
+    riderRating?: number | null;
+    riderPhoneMasked?: string;
+    pickupName: string;
+    dropName: string;
+    fare?: number | null;
+    scheduledFor?: Date;
+    riderPreference?: RidePreference;
+    passengers?: number;
+}
+
+/** The user's push when a pilot accepts: named, with a call to action for a scheduled ride. */
+export function acceptedNotificationBody(ride: AcceptedNotificationRide): string {
+    const pilot = [
+        ride.riderName,
+        typeof ride.riderRating === "number" ? `${ride.riderRating}★` : null,
+        ride.riderPhoneMasked,
+    ]
+        .filter(Boolean)
+        .join(" · ");
+    return ride.scheduledFor
+        ? `${pilot} accepted your ride ${rideRequestBody(ride)}. Open the app to call ${ride.riderName}.`
+        : `${pilot} accepted ${rideRequestBody(ride)}. Confirm within ${USER_CONFIRM_MINUTES} minute or it confirms automatically.`;
+}
+
+/** The user's push when the pilot of a scheduled ride cancels it. */
+export function pilotCancellationBody(
+    ride: { riderName?: string; pickupName: string; dropName: string; scheduledFor?: Date },
+    reason: string
+): string {
+    const when = ride.scheduledFor ? ` · ${formatRideTime(ride.scheduledFor)}` : "";
+    return `${ride.riderName ?? "Your pilot"} cancelled ${ride.pickupName} → ${ride.dropName}${when} (${reason}). It's back in the pool.`;
 }
 
 interface AvailabilityRider {

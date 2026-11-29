@@ -22,3 +22,5 @@ export const refreshTrending = callable("refreshTrending");
 export const placeDirectOrder = callable("placeDirectOrder");
 export const updateDirectOrder = callable("updateDirectOrder");
 export const trackEvents = callable("trackEvents");
+export const pilotCancelRide = callable("pilotCancelRide");
+export const pilotCompleteRide = callable("pilotCompleteRide");

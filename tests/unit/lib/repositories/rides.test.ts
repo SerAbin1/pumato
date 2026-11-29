@@ -495,6 +495,31 @@ describe("acceptRide", () => {
         expect(unapproved.update).not.toHaveBeenCalled();
     });
 
+    it("lets an offline approved pilot claim a scheduled ride", async () => {
+        const tx = txWith(
+            { ...rider, online: false },
+            { status: "pending", scheduledFor: { toDate: () => new Date() } }
+        );
+        await acceptRide("r1", { uid: "rider1", name: "Ravi" });
+        expect(tx.update).toHaveBeenCalledWith(
+            { path: "ride_requests/r1" },
+            expect.objectContaining({ status: "accepted", riderUid: "rider1" })
+        );
+    });
+
+    it("snapshots the pilot's call number on a scheduled ride so the user can call at once", async () => {
+        const tx = txWith(rider, {
+            status: "pending",
+            scheduledFor: { toDate: () => new Date() },
+        });
+        await acceptRide("r1", { uid: "rider1", name: "Ravi" });
+        const [, changes] = tx.update.mock.calls[0];
+        expect(changes).toMatchObject({
+            riderPhone: "9876543210",
+            riderPhoneMasked: "98******10",
+        });
+    });
+
     it("leaves the rating off a rider nobody has rated yet", async () => {
         const tx = txWith({ ...rider, ratingSum: undefined, ratingCount: undefined });
         await acceptRide("r1", { uid: "rider1", name: "Ravi" });

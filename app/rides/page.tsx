@@ -31,7 +31,6 @@ import { useFcmToken } from "@/app/hooks/useFcmToken";
 import { DEFAULT_CAMPUS_CONFIG } from "@/lib/constants";
 import {
     cancelRideRequest,
-    confirmRideByUser,
     createRideRequest,
     EMPTY_RIDES_STATS,
     fetchRidesSettings,
@@ -45,7 +44,7 @@ import {
     subscribeWaitlistEntry,
     widenRideRequest,
 } from "@/lib/repositories";
-import { MAX_PASSENGERS, MAX_RATING, PHONE_PATTERN } from "@/lib/schemas/rides";
+import { MAX_RATING, PHONE_PATTERN } from "@/lib/schemas/rides";
 import {
     activePlaces,
     CUSTOMER_CANCEL_MS,
@@ -57,7 +56,6 @@ import {
     formatFare,
     formatRideTime,
     isOpenRide,
-    isInUni,
     isPilotClaim,
     isWaitlistedCampus,
     newlyAcceptedRides,
@@ -74,8 +72,9 @@ import {
     rideTime,
     scheduleProblem,
     scheduledTime,
+    SCHEDULED_AUTO_CANCEL_MINUTES,
     secondsToCancelAfterAccept,
-    secondsToConfirm,
+    secondsToScheduledCancel,
     splitMyRides,
     userCanCancel,
 } from "@/lib/rides";
@@ -94,7 +93,6 @@ import type {
     RideRequest,
     RidesAvailability,
     RidesStats,
-    RideSchedule,
     RideWaitlistEntry,
 } from "@/lib/types";
 
@@ -416,15 +414,7 @@ function FareOffers({
     );
 }
 
-function BookedCard({
-    booking,
-    schedule,
-    onReset,
-}: {
-    booking: Booking;
-    schedule: RideSchedule;
-    onReset: () => void;
-}) {
+function BookedCard({ booking, onReset }: { booking: Booking; onReset: () => void }) {
     const [widened, setWidened] = useState(false);
     const [fare, setFare] = useState(booking.fare);
     const femaleOnly = booking.preference === "female" && !widened;
@@ -442,9 +432,10 @@ function BookedCard({
                 )}
                 {booking.scheduledFor ? (
                     <>
-                        {formatRideTime(booking.scheduledFor)}. A pilot can accept it any time
-                        before; we&apos;ll ask them to confirm {schedule.reminderMinutes} min
-                        before. Follow it under Your rides.
+                        {formatRideTime(booking.scheduledFor)}. Every pilot on campus sees it,
+                        even offline. We&apos;ll tell you who accepts, with a Call button — and
+                        cancel it for you if nobody does 30 min before pickup. Follow it under
+                        Your rides.
                     </>
                 ) : (
                     <>
@@ -557,8 +548,8 @@ function RideFollowUp({ ride }: { ride: RideRequest }) {
 
 /**
  * The pilot who accepted. A ride now gets their number at accept and a one-minute
- * cancel window; a scheduled ride keeps the confirm step and reveals the number
- * the function copies over once it's confirmed.
+ * cancel window; a scheduled ride has no confirm step and gets the pilot's
+ * number as soon as they accept.
  */
 function PilotAssigned({
     ride,
@@ -569,29 +560,16 @@ function PilotAssigned({
     now: Date;
     onCancel?: (ride: RideRequest) => void;
 }) {
-    const [confirming, setConfirming] = useState(false);
     const scheduled = !!scheduledTime(ride);
     const done = ride.status === "completed";
-    const confirmSeconds = scheduled ? secondsToConfirm(ride, now) : null;
     const cancelSeconds = scheduled ? null : secondsToCancelAfterAccept(ride, now);
     const confirmed = !!ride.userConfirmedAt;
+    // A scheduled ride exposes the pilot's number when they accept; a ride now
+    // gets it at acceptance too, but hides the full number until confirmed.
     const phone = scheduled
-        ? riderPhoneForUser(ride)
-        : (ride.riderPhone ?? ride.riderPhoneMasked ?? null);
+        ? (ride.riderPhone ?? ride.riderPhoneMasked ?? null)
+        : riderPhoneForUser(ride);
     const callable = !!phone && phone === ride.riderPhone;
-
-    const confirm = async () => {
-        setConfirming(true);
-        try {
-            await confirmRideByUser(ride.id);
-            toast.success("Ride confirmed");
-        } catch (error) {
-            console.error("Failed to confirm ride:", error);
-            toast.error("Couldn't confirm the ride. Please try again.");
-        } finally {
-            setConfirming(false);
-        }
-    };
 
     return (
         <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">
@@ -629,33 +607,13 @@ function PilotAssigned({
                     <Phone size={18} /> Call {ride.riderName} · {phone}
                 </a>
             )}
-            {!done && scheduled && confirmSeconds !== null && (
-                <div className="space-y-2 pt-1">
-                    <p className="text-xs text-gray-400">
-                        Confirm within {confirmSeconds}s, or the ride confirms itself.
-                    </p>
-                    <div className="flex gap-2">
-                        <button
-                            onClick={() => void confirm()}
-                            disabled={confirming}
-                            className="flex-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 py-2 text-xs font-black"
-                        >
-                            {confirming ? (
-                                <Loader2 size={14} className="animate-spin mx-auto" />
-                            ) : (
-                                "Confirm ride"
-                            )}
-                        </button>
-                        {onCancel && (
-                            <button
-                                onClick={() => onCancel(ride)}
-                                className="flex-1 rounded-lg bg-white/10 hover:bg-white/15 py-2 text-xs font-bold text-gray-300"
-                            >
-                                Cancel ride
-                            </button>
-                        )}
-                    </div>
-                </div>
+            {!done && scheduled && onCancel && (
+                <button
+                    onClick={() => onCancel(ride)}
+                    className="w-full rounded-lg bg-white/10 hover:bg-white/15 py-2 text-xs font-bold text-gray-300"
+                >
+                    Cancel ride
+                </button>
             )}
             {!done && !scheduled && (cancelSeconds !== null ? (
                 <div className="space-y-2 pt-1">
@@ -699,7 +657,8 @@ function MyRideCard({
     const at = scheduledTime(ride);
     const open = isOpenRide(ride);
     const cancellable = userCanCancel(ride, now);
-    const awaiting = ride.status === "accepted" && secondsToConfirm(ride, now) !== null;
+    const awaiting =
+        !at && ride.status === "accepted" && secondsToCancelAfterAccept(ride, now) !== null;
     return (
         <div className={rideCard}>
             <div className={`space-y-0.5 text-sm ${open ? "" : "opacity-60"}`}>
@@ -714,6 +673,20 @@ function MyRideCard({
                     )}
                 </p>
             </div>
+            {open && ride.status === "pending" && at && (
+                <div className="space-y-2 text-center">
+                    <p className="text-xs text-gray-400">
+                        Looking for a pilot until {formatRideTime(at)} (30 min before pickup)
+                    </p>
+                    <div className="flex justify-center">
+                        <CountdownTimer
+                            secondsLeft={secondsToScheduledCancel(ride, now)}
+                            totalSeconds={SCHEDULED_AUTO_CANCEL_MINUTES * 60}
+                            size={72}
+                        />
+                    </div>
+                </div>
+            )}
             {open && ride.status === "pending" && (
                 <FareOffers requestId={ride.id} fare={ride.fare} />
             )}
@@ -879,7 +852,6 @@ export default function RidesPage() {
     const [phone, setPhone] = useState("");
     const [pickupId, setPickupId] = useState("");
     const [dropId, setDropId] = useState("");
-    const [passengers, setPassengers] = useState(1);
     const [pin, setPin] = useState<PickupLocation | null>(null);
     const [dateKey, setDateKey] = useState("");
     const [time, setTime] = useState("");
@@ -979,17 +951,9 @@ export default function RidesPage() {
     const pickup = byId.get(pickupId);
     const drop = byId.get(dropId);
     const scheduling = mode === "schedule";
-    // A ride now is always one passenger; the choice only applies to bookings ahead.
-    const ridePassengers = scheduling ? passengers : RIDE_NOW_PASSENGERS;
+    // Every ride carries exactly one passenger, now or scheduled.
+    const ridePassengers = RIDE_NOW_PASSENGERS;
     const fare = pickup && drop ? rideFare(fares, pickup.id, drop.id, ridePassengers) : null;
-
-    // Two passengers are only offered at university places; reset otherwise.
-    useEffect(() => {
-        if (!isInUni(pickup)) {
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setPassengers(1);
-        }
-    }, [pickup]);
 
     const dates = bookableDates(now, schedule);
     const typedFor = dateKey && time ? istInstant(dateKey, time) : null;
@@ -1080,7 +1044,6 @@ export default function RidesPage() {
         setBooking(null);
         setPickupId("");
         setDropId("");
-        setPassengers(1);
         setPin(null);
         setDateKey("");
         setTime("");
@@ -1088,7 +1051,7 @@ export default function RidesPage() {
 
     let content;
     if (booking) {
-        content = <BookedCard booking={booking} schedule={schedule} onReset={reset} />;
+        content = <BookedCard booking={booking} onReset={reset} />;
     } else if (!user) {
         content = (
             <div className="bg-white/5 border border-white/10 rounded-3xl p-6 space-y-4">
@@ -1171,28 +1134,6 @@ export default function RidesPage() {
                             placeholder="Where to?"
                         />
                     </div>
-                    {scheduling && isInUni(pickup) && (
-                        <div>
-                            <p className={labelClass}>
-                                <Users size={12} className="inline mr-1" /> Passengers
-                            </p>
-                            <div className="flex gap-2">
-                                {Array.from({ length: MAX_PASSENGERS }, (_, i) => i + 1).map(
-                                    (n) => (
-                                        <button
-                                            key={n}
-                                            type="button"
-                                            aria-pressed={passengers === n}
-                                            onClick={() => setPassengers(n)}
-                                            className={`flex-1 rounded-xl border py-2.5 font-black transition-all ${passengers === n ? "bg-orange-500/10 border-orange-500 text-white" : "bg-black/30 border-white/10 text-gray-400 hover:text-white"}`}
-                                        >
-                                            {n}
-                                        </button>
-                                    )
-                                )}
-                            </div>
-                        </div>
-                    )}
                     {scheduling && (
                         <div className="grid grid-cols-2 gap-3">
                             <div>
@@ -1338,10 +1279,10 @@ export default function RidesPage() {
                 steps={[
                     "Sign in, then pick where you are and where you're going.",
                     `Ride now, or schedule one up to ${schedule.maxDaysAhead} days ahead.`,
-                    "The first online pilot to accept gets your ride. We'll send their name and number straight away; you can call them and cancel for the first minute.",
+                    "The first pilot to accept gets your ride. We'll send their name and a direct Call button; you can cancel a scheduled ride until the pilot completes it.",
                     "A ride now stays open until someone accepts it or you cancel it.",
-                    "Your pilot marks the ride complete when you arrive.",
-                    "For a scheduled ride, your pilot confirms shortly before. If they don't, we find you another.",
+                    "A scheduled ride goes to every pilot on campus, even offline. If nobody accepts 30 min before pickup, it's cancelled automatically.",
+                    "Your pilot marks the ride complete from its pickup time.",
                 ]}
                 footer={
                     <p className="text-sm text-gray-500">

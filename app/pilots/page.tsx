@@ -9,6 +9,7 @@ import {
     CalendarClock,
     Check,
     CheckCheck,
+    CheckCircle2,
     History,
     Loader2,
     MapPin,
@@ -21,22 +22,23 @@ import { useUserAuth } from "@/app/context/UserAuthContext";
 import { useFcmToken } from "@/app/hooks/useFcmToken";
 import {
     averageRating,
+    canPilotComplete,
     DEFAULT_RIDE_SCHEDULE,
     formatFare,
     formatRideTime,
-    isDueSoon,
     isOnRide,
     occupiesRider,
     passengersLabel,
     pickupAccuracyLabel,
     pickupMapsUrl,
-    rideReadyToComplete,
     PILOT_CANCEL_REASONS,
     scheduledTime,
+    SCHEDULED_AUTO_CANCEL_MINUTES,
     secondsToCancelAfterAccept,
-    secondsToConfirm,
+    secondsToScheduledCancel,
     splitRequests,
 } from "@/lib/rides";
+import { pilotCancelRide, pilotCompleteRide } from "@/lib/functions";
 import {
     addSyncedRides,
     completedRidesKey,
@@ -378,20 +380,6 @@ function MyRides({
                         )}
                         {r.status === "accepted" && (
                             <>
-                                {scheduledTime(r) && secondsToConfirm(r, now) !== null && (
-                                    <div className="space-y-2">
-                                        <div className="flex justify-center">
-                                            <CountdownTimer
-                                                secondsLeft={secondsToConfirm(r, now) ?? 0}
-                                                totalSeconds={60}
-                                                size={72}
-                                            />
-                                        </div>
-                                        <p className="text-xs text-gray-400 text-center">
-                                            Ride will be confirmed in {secondsToConfirm(r, now)}s
-                                        </p>
-                                    </div>
-                                )}
                                 <a
                                     href={`tel:${r.phone}`}
                                     className={scheduledTime(r) ? secondaryButton : primaryButton}
@@ -404,7 +392,7 @@ function MyRides({
                                         Ride confirmed
                                     </p>
                                 )}
-                                {(scheduledTime(r) ? rideReadyToComplete(r) : true) && (
+                                {((scheduledTime(r) ? canPilotComplete(r, now) : true)) && (
                                     <button
                                         onClick={() => setCompleting(r)}
                                         disabled={busy === r.id}
@@ -412,8 +400,13 @@ function MyRides({
                                             scheduledTime(r) ? primaryButton : secondaryButton
                                         }
                                     >
-                                        <Check size={18} /> Complete ride
+                                        <CheckCircle2 size={18} /> Ride complete
                                     </button>
+                                )}
+                                {scheduledTime(r) && !canPilotComplete(r, now) && (
+                                    <p className="text-xs text-gray-500 text-center">
+                                        Unlocks at the pickup time ({formatRideTime(scheduledTime(r)!)})
+                                    </p>
                                 )}
                                 {!scheduledTime(r) && secondsLeft !== null && (
                                     <p className="text-xs text-gray-500 text-center">
@@ -434,11 +427,21 @@ function MyRides({
                                                         act(
                                                             r.id,
                                                             async () => {
-                                                                await cancelRideByPilot(
-                                                                    r.id,
-                                                                    riderUid,
-                                                                    reason
-                                                                );
+                                                                if (scheduledTime(r)) {
+                                                                    // The callable also logs the
+                                                                    // cancellation and pages admins
+                                                                    // when pickup is within 30 min.
+                                                                    await pilotCancelRide({
+                                                                        requestId: r.id,
+                                                                        reason,
+                                                                    });
+                                                                } else {
+                                                                    await cancelRideByPilot(
+                                                                        r.id,
+                                                                        riderUid,
+                                                                        reason
+                                                                    );
+                                                                }
                                                                 setCancelling(null);
                                                             },
                                                             "Couldn't cancel the ride."
@@ -494,14 +497,27 @@ function MyRides({
                     if (ride) {
                         void act(
                             ride.id,
-                            () => completeRideByPilot(ride.id, riderUid),
+                            async () => {
+                                if (scheduledTime(ride)) {
+                                    // Server-enforced: not before the pickup time.
+                                    await pilotCompleteRide({ requestId: ride.id });
+                                } else {
+                                    await completeRideByPilot(ride.id, riderUid);
+                                }
+                            },
                             "Couldn't complete the ride."
                         );
                     }
                 }}
-                title="Ride Completed"
-                message="Mark this ride as finished? The customer will be able to rate you and you'll go back online."
-                confirmLabel="Ride Completed"
+                title={completing && scheduledTime(completing) ? "Are you sure?" : "Ride Completed"}
+                message={
+                    completing && scheduledTime(completing)
+                        ? "Mark this scheduled ride complete? The customer will see it as finished."
+                        : "Mark this ride as finished? The customer will be able to rate you and you'll go back online."
+                }
+                confirmLabel={
+                    completing && scheduledTime(completing) ? "Mark complete" : "Ride Completed"
+                }
                 cancelLabel="Not yet"
                 isDanger={false}
             />
@@ -517,9 +533,8 @@ const tabClass = (active: boolean) =>
     }`;
 
 /**
- * Pending requests in two tabs. Live: scheduled rides that are due, then rides
- * now, only while online. Scheduled: rides to claim ahead, which an offline
- * rider can browse but must go online to accept.
+ * Pending requests in two tabs. Live: rides now, only while online. Scheduled:
+ * rides to claim ahead, which any approved pilot can accept, even while offline.
  */
 function RideRequests({
     rider,
@@ -568,10 +583,9 @@ function RideRequests({
         setAccepting(ride.id);
         try {
             await acceptRide(ride.id, { uid: rider.uid, name: rider.name });
-            const at = scheduledTime(ride);
             toast.success(
-                at && !isDueSoon(at, new Date(), schedule)
-                    ? `Ride claimed. We'll ask you to confirm ${schedule.reminderMinutes} min before.`
+                scheduledTime(ride)
+                    ? "Ride accepted. Call the customer from Your rides."
                     : "Ride accepted. You're ON RIDE — call the user now."
             );
         } catch (error) {
@@ -596,6 +610,14 @@ function RideRequests({
     const row = (r: RideRequest, blocked: boolean) => (
         <div key={r.id} className={rowClass}>
             <RideSummary ride={r} detail={scheduledTime(r) ? null : formatRequested(r)} />
+            <div className="flex justify-center">
+                {/* Scheduled rides expire 30 min before pickup; ride nows stay open. */}
+                <CountdownTimer
+                    secondsLeft={scheduledTime(r) ? secondsToScheduledCancel(r, now) : null}
+                    totalSeconds={SCHEDULED_AUTO_CANCEL_MINUTES * 60}
+                    size={72}
+                />
+            </div>
             <button
                 onClick={() => accept(r)}
                 disabled={accepting !== null || blocked || onRide}
@@ -646,11 +668,9 @@ function RideRequests({
             ) : (
                 <>
                     <p className="text-xs text-gray-500">
-                        {online
-                            ? `Claim one ahead; we'll ask you to confirm ${schedule.reminderMinutes} min before it starts.`
-                            : "Go online to claim one."}
+                        Claim one ahead — you can accept even while offline. The first tap gets it.
                     </p>
-                    {later.map((r) => row(r, !online))}
+                    {later.map((r) => row(r, hasActiveRide !== false || onRide))}
                 </>
             );
     }
@@ -1031,11 +1051,11 @@ export default function PilotDashboardPage() {
                 <Steps
                     title="How riding works"
                     steps={[
-                        "Go online whenever you're free to give rides.",
-                        "You'll be notified of every new ride request, and of rides booked ahead.",
-                        "The first online pilot to accept gets it, along with the user's number, and is ON RIDE until they close it.",
-                        "For a scheduled ride, confirm when we ask, shortly before it starts.",
-                        "Call the user, give the ride, then tap Complete ride. If you can't make it, cancel with a reason and it goes back to the pool.",
+                        "Go online for rides now; scheduled rides reach you even when you're offline.",
+                        "The first pilot to accept gets the ride — the transaction locks it to you. A ride now puts you ON RIDE until you close it.",
+                        "Call the customer from your dashboard whenever you're ready.",
+                        "Can't make it? Cancel with a quick reason; it goes back to the pool.",
+                        "For a scheduled ride, tap Ride complete from the pickup time to finish it.",
                     ]}
                 />
             )}

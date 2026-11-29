@@ -37,6 +37,7 @@ import {
     RIDE_NOW_PASSENGERS,
 } from "@/lib/rides";
 import type {
+    RideCancellation,
     RideFares,
     RidePreference,
     RideRequest,
@@ -196,11 +197,17 @@ export async function acceptRide(
     await runTransaction(db, async (tx) => {
         const [rideSnap, riderSnap] = await Promise.all([tx.get(ref), tx.get(riderRef)]);
         if (rideSnap.data()?.status !== "pending") throw new Error(RIDE_TAKEN);
+        const scheduled = !!rideSnap.data()?.scheduledFor;
         const riderData = riderSnap.data() ?? {};
-        if (riderData.status !== "approved" || riderData.online !== true) {
+        if (riderData.status !== "approved") {
+            throw new Error("You need to be an approved pilot.");
+        }
+        // Ride now needs an online pilot; a scheduled ride can be claimed
+        // offline, since every pilot sees it from the moment it's booked.
+        if (!scheduled && riderData.online !== true) {
             throw new Error("Go online before accepting a ride.");
         }
-        if (riderData.onRide === true) throw new Error("You're already on a ride.");
+        if (!scheduled && riderData.onRide === true) throw new Error("You're already on a ride.");
 
         // Snapshot the contact the user needs: masked in the card, full for calls.
         const phone = String(riderData.phone ?? "");
@@ -566,6 +573,22 @@ export const EMPTY_RIDES_STATS: RidesStats = {
 };
 
 /** Public counters for the booking page and admin, kept by the ride functions. */
+/** Admin only: pilot cancellations, newest first, for the log and urgent alerts. */
+export function subscribeRideCancellations(
+    onChange: (cancellations: RideCancellation[]) => void,
+    onError: (error: Error) => void
+): Unsubscribe {
+    return onSnapshot(
+        query(
+            collection(db, COLLECTIONS.RIDE_CANCELLATIONS),
+            orderBy("cancelledAt", "desc"),
+            limit(50)
+        ),
+        (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as RideCancellation)),
+        onError
+    );
+}
+
 export function subscribeRideStats(
     onChange: (stats: RidesStats) => void,
     onError?: (error: Error) => void

@@ -47,6 +47,7 @@ import type {
     CompletedRidesCacheSchema,
     CompletedRideSchema,
     PickupLocationSchema,
+    RideCancellationSchema,
     RidePlaceSchema,
     RideRequestSchema,
     RideScheduleSchema,
@@ -214,6 +215,7 @@ export type PickupLocation = z.infer<typeof PickupLocationSchema>;
 export type CompletedRide = z.infer<typeof CompletedRideSchema>;
 export type CompletedRidesCache = z.infer<typeof CompletedRidesCacheSchema>;
 export type RideWaitlistEntry = z.infer<typeof RideWaitlistEntrySchema>;
+export type RideCancellation = z.infer<typeof RideCancellationSchema> & { id: string };
 /** One campus of `site_content/rides_availability`, kept up to date by the ridersAvailability function. */
 export interface RidesAvailability {
     femaleOnline: boolean;

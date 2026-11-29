@@ -10,6 +10,7 @@ import {
     setRiderCampus,
     setRiderGender,
     subscribeAdminRideRequests,
+    subscribeRideCancellations,
     subscribeRideStats,
 } from "@/lib/repositories";
 import { manageUsers } from "@/lib/functions";
@@ -26,6 +27,7 @@ import { RIDE_REQUEST_STATUSES, RIDER_GENDERS } from "@/lib/schemas/rides";
 import toast from "react-hot-toast";
 import { Check, ChevronDown, Loader2, Phone, Plus, Save, Trash2, X } from "lucide-react";
 import type {
+    RideCancellation,
     RideFares,
     RideRequest,
     RideRequestStatus,
@@ -843,6 +845,77 @@ function RideRequestsSection() {
     );
 }
 
+/** Every pilot cancellation, with a loud banner for the last-minute ones. */
+function CancellationLogSection() {
+    const [logs, setLogs] = useState<RideCancellation[] | null>(null);
+
+    useEffect(
+        () =>
+            subscribeRideCancellations(setLogs, (error) => {
+                console.error("Failed to load ride cancellations:", error);
+                toast.error("Failed to load ride cancellations");
+            }),
+        []
+    );
+
+    const urgent = logs?.filter((log) => log.urgent) ?? [];
+    return (
+        <section className={sectionClass}>
+            <div className="flex items-center justify-between gap-3">
+                <h2 className="font-black">Pilot cancellations</h2>
+                <span className="text-xs text-gray-500">Latest {logs?.length ?? 0}</span>
+            </div>
+            {urgent.length > 0 && (
+                <div
+                    role="alert"
+                    className="bg-red-500/15 border border-red-500/40 rounded-xl p-4 space-y-1 text-sm"
+                >
+                    <p className="font-black text-red-300">
+                        URGENT: {urgent.length} cancellation{urgent.length === 1 ? "" : "s"} within
+                        30 minutes of pickup
+                    </p>
+                    {urgent.slice(0, 3).map((log) => (
+                        <p key={log.id} className="text-red-200/80 text-xs">
+                            {log.riderName} · {log.pickupName} → {log.dropName} · {log.reason} ·{" "}
+                            {formatTime(log.cancelledAt)}
+                        </p>
+                    ))}
+                </div>
+            )}
+            {logs === null ? (
+                <p className="text-gray-400 text-sm">Loading...</p>
+            ) : logs.length === 0 ? (
+                <p className="text-gray-500 text-sm">No pilot cancellations yet.</p>
+            ) : (
+                <div className="space-y-2">
+                    {logs.map((log) => (
+                        <div
+                            key={log.id}
+                            className="bg-black/30 border border-white/5 rounded-xl p-3 text-sm space-y-1"
+                        >
+                            <p className="font-bold text-white flex flex-wrap items-center gap-2">
+                                {log.pickupName} → {log.dropName}
+                                {log.urgent && (
+                                    <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-red-500/20 text-red-300">
+                                        URGENT
+                                    </span>
+                                )}
+                            </p>
+                            <p className="text-gray-400">
+                                {log.riderName} · {log.reason} · requested by {log.userId ?? "guest"}
+                            </p>
+                            <p className="text-xs text-gray-500">
+                                Cancelled {formatTime(log.cancelledAt)}
+                                {log.scheduledFor && ` · pickup ${formatTime(log.scheduledFor)}`}
+                            </p>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </section>
+    );
+}
+
 const SUB_TABS = [
     { id: "requests", label: "Ride requests" },
     { id: "riders", label: "Pilots" },
@@ -914,7 +987,12 @@ export default function RidesTab() {
                 ))}
             </div>
 
-            {subTab === "requests" && <RideRequestsSection />}
+            {subTab === "requests" && (
+                <>
+                    <CancellationLogSection />
+                    <RideRequestsSection />
+                </>
+            )}
             {subTab === "riders" && <PilotsSection />}
             {subTab === "fares" && <FaresSection />}
             {subTab === "settings" && <SettingsSection />}

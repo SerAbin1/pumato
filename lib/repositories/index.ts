@@ -83,6 +83,7 @@ export {
     subscribeRiderCompletedRides,
     subscribeRideAvailability,
     subscribeRideStats,
+    subscribeRideCancellations,
     offerHigherFare,
     completeRideByPilot,
     cancelRideByPilot,

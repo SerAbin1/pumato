@@ -2,6 +2,7 @@ import { describe, it, expect } from "vite-plus/test";
 import {
     averageRating,
     bookableDates,
+    canPilotComplete,
     dropPlaces,
     DEFAULT_RIDE_SCHEDULE,
     formatDateOption,
@@ -30,6 +31,7 @@ import {
     scheduledTime,
     secondsToCancelAfterAccept,
     secondsToConfirm,
+    secondsToScheduledCancel,
     splitRequests,
     riderRef,
     rideFare,
@@ -628,6 +630,68 @@ describe("secondsToCancelAfterAccept", () => {
     });
 });
 
+describe("secondsToScheduledCancel", () => {
+    const scheduledFor = { toDate: () => istInstant("2026-10-25", "16:30") };
+
+    it("counts down to 30 minutes before the pickup time", () => {
+        expect(
+            secondsToScheduledCancel(
+                { status: "pending", scheduledFor },
+                istInstant("2026-10-25", "15:30")
+            )
+        ).toBe(1800);
+        expect(
+            secondsToScheduledCancel(
+                { status: "pending", scheduledFor },
+                istInstant("2026-10-25", "15:31")
+            )
+        ).toBe(1740);
+    });
+
+    it("stops at the deadline and ignores rides that can't auto-cancel", () => {
+        expect(
+            secondsToScheduledCancel(
+                { status: "pending", scheduledFor },
+                istInstant("2026-10-25", "16:01")
+            )
+        ).toBeNull();
+        expect(
+            secondsToScheduledCancel(
+                { status: "accepted", scheduledFor },
+                istInstant("2026-10-25", "15:00")
+            )
+        ).toBeNull();
+        expect(
+            secondsToScheduledCancel({ status: "pending" }, istInstant("2026-10-25", "15:00"))
+        ).toBeNull();
+    });
+});
+
+describe("canPilotComplete", () => {
+    const scheduledFor = { toDate: () => istInstant("2026-10-25", "16:30") };
+
+    it("waits for the scheduled pickup time", () => {
+        expect(
+            canPilotComplete({ status: "accepted", scheduledFor }, istInstant("2026-10-25", "16:29"))
+        ).toBe(false);
+        expect(
+            canPilotComplete({ status: "accepted", scheduledFor }, istInstant("2026-10-25", "16:30"))
+        ).toBe(true);
+    });
+
+    it("is only offered on an accepted scheduled ride", () => {
+        expect(
+            canPilotComplete({ status: "pending", scheduledFor }, istInstant("2026-10-25", "16:31"))
+        ).toBe(false);
+        expect(
+            canPilotComplete({ status: "completed", scheduledFor }, istInstant("2026-10-25", "16:31"))
+        ).toBe(false);
+        expect(canPilotComplete({ status: "accepted" }, istInstant("2026-10-25", "16:31"))).toBe(
+            false
+        );
+    });
+});
+
 describe("userCanCancel", () => {
     const bookedAt = { toDate: () => istInstant("2026-10-24", "22:10") };
     const acceptedAt = { toDate: () => istInstant("2026-10-24", "22:12") };
@@ -651,7 +715,29 @@ describe("userCanCancel", () => {
         ).toBe(true);
     });
 
-    it("allows cancelling an accepted ride only inside the minute after acceptance", () => {
+    it("keeps an accepted scheduled ride cancellable until its pilot completes it", () => {
+        const scheduledFor = { toDate: () => istInstant("2026-10-25", "09:00") };
+        expect(
+            userCanCancel(
+                { status: "accepted", acceptedAt, createdAt: bookedAt, scheduledFor },
+                istInstant("2026-10-25", "08:30")
+            )
+        ).toBe(true);
+        expect(
+            userCanCancel(
+                {
+                    status: "accepted",
+                    acceptedAt,
+                    createdAt: bookedAt,
+                    scheduledFor,
+                    userConfirmedAt: acceptedAt,
+                },
+                istInstant("2026-10-25", "09:05")
+            )
+        ).toBe(true);
+    });
+
+    it("allows cancelling a ride now only inside the minute after acceptance", () => {
         expect(
             userCanCancel(
                 { status: "accepted", acceptedAt, createdAt: bookedAt },

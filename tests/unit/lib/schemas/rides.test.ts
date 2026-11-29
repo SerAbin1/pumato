@@ -100,7 +100,6 @@ describe("RideRequestSchema", () => {
         expect(RideRequestSchema.safeParse(scheduled).success).toBe(true);
         expect(RideRequestSchema.safeParse({ ...scheduled, passengers: 1 }).success).toBe(true);
         expect(RideRequestSchema.safeParse({ ...scheduled, passengers: 2 }).success).toBe(false);
-        expect(RideRequestSchema.safeParse({ ...request, passengers: 2 }).success).toBe(true);
     });
 
     it("accepts a ride now with the guest's exact pickup pin", () => {
@@ -108,7 +107,7 @@ describe("RideRequestSchema", () => {
         expect(RideRequestSchema.safeParse(pinned).success).toBe(true);
     });
 
-    it("fixes a ride now to one passenger, while scheduled rides can take two", () => {
+    it("fixes a ride now to one passenger too", () => {
         expect(RideRequestSchema.safeParse({ ...request, passengers: 1 }).success).toBe(true);
         expect(RideRequestSchema.safeParse({ ...request, passengers: 2 }).success).toBe(false);
         expect(
@@ -117,7 +116,7 @@ describe("RideRequestSchema", () => {
                 passengers: 2,
                 scheduledFor: new Date(),
             }).success
-        ).toBe(true);
+        ).toBe(false);
     });
 
     it("stores the pilot's number and cancellation reason once a ride is taken", () => {

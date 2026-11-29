@@ -160,6 +160,9 @@ export const RideRequestSchema = z
         // Snapshotted on accept, so the user can check who is coming without
         // being able to read the rider's whole application.
         riderPhoneMasked: z.string().max(20).optional(),
+        // The function copies the rider's real number here once the ride is
+        // confirmed, so the user can call them; masked until then.
+        riderPhone: z.string().regex(PHONE_PATTERN).optional(),
         riderRating: z.number().min(1).max(5).optional(),
         riderRatingCount: z.number().int().positive().optional(),
         acceptedAt: z.any().optional(),

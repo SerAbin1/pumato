@@ -19,6 +19,7 @@ import {
     fareIncrease,
     formatRideTime,
     inAudience,
+    isRevealablePhone,
     isStaleRideNow,
     newRating,
     planScheduledRide,
@@ -73,6 +74,12 @@ async function pushRiders({ campusId, onlineOnly, gender }: PushAudience, push: 
 }
 
 const toDate = (value: unknown) => (value instanceof Timestamp ? value.toDate() : undefined);
+
+/** The rider's number on file, copied onto a ride only once it's confirmed. */
+async function riderPhoneOf(uid: unknown): Promise<unknown> {
+    if (typeof uid !== "string" || !uid) return undefined;
+    return (await db.collection("riders").doc(uid).get()).get("phone");
+}
 
 /** The fields the notification helpers read, with timestamps as Dates. */
 const rideOf = (data: DocumentData) => ({
@@ -156,11 +163,14 @@ export const onRideRequestUpdated = onDocumentUpdated(
         // A confirmed ride is a completed ride: the user's window resolved (their
         // tap or the sweep's auto-confirm) or a scheduled rider confirmed. Only
         // this function writes `completed`; the refire lands on a completed ride
-        // and does nothing.
+        // and does nothing. Confirmation is also when the user earns the pilot's
+        // full number — clients can't read the rider doc, so we snapshot it here.
         if (confirmationCompletes(before, after) && event.data) {
+            const phone = await riderPhoneOf(after.riderUid);
             await event.data.after.ref.update({
                 status: "completed",
                 completedAt: FieldValue.serverTimestamp(),
+                ...(isRevealablePhone(phone) && { riderPhone: phone }),
             });
             return;
         }
@@ -263,6 +273,7 @@ async function sweepRide(
                     riderUid: FieldValue.delete(),
                     riderName: FieldValue.delete(),
                     riderPhoneMasked: FieldValue.delete(),
+                    riderPhone: FieldValue.delete(),
                     riderRating: FieldValue.delete(),
                     riderRatingCount: FieldValue.delete(),
                     acceptedAt: FieldValue.delete(),

@@ -67,6 +67,7 @@ import {
     rideAcceptedMessage,
     rideFeedbackUrl,
     rideFare,
+    riderPhoneForUser,
     rideStatus,
     rideTime,
     scheduleProblem,
@@ -564,6 +565,7 @@ function PilotAssigned({
     const secondsLeft = secondsToConfirm(ride, now);
     const awaiting = secondsLeft !== null;
     const confirmed = !!ride.userConfirmedAt;
+    const phone = riderPhoneForUser(ride);
 
     const confirm = async () => {
         setConfirming(true);
@@ -595,9 +597,17 @@ function PilotAssigned({
                         ) : null}
                     </span>
                 )}
-                {ride.riderPhoneMasked && (
+                {phone && (
                     <span className="flex items-center gap-1">
-                        <Phone size={14} /> {ride.riderPhoneMasked}
+                        <Phone size={14} />
+                        {/* A full number is only on the ride once it's confirmed, so call them. */}
+                        {phone === ride.riderPhone ? (
+                            <a href={`tel:${phone}`} className="hover:text-white underline">
+                                {phone}
+                            </a>
+                        ) : (
+                            phone
+                        )}
                     </span>
                 )}
                 {ride.fare !== null && (

@@ -7,6 +7,7 @@ import {
     fareIncrease,
     formatRideTime,
     inAudience,
+    isRevealablePhone,
     isStaleRideNow,
     maskPhone,
     newRating,
@@ -311,6 +312,21 @@ describe("maskPhone", () => {
 
     it("stars a number too short to mask", () => {
         expect(maskPhone("1234")).toBe("****");
+    });
+});
+
+describe("isRevealablePhone", () => {
+    it("accepts a ten-digit rider number", () => {
+        expect(isRevealablePhone("9876543210")).toBe(true);
+    });
+
+    it("refuses anything that isn't a complete ten-digit number", () => {
+        expect(isRevealablePhone("")).toBe(false);
+        expect(isRevealablePhone("98765")).toBe(false);
+        expect(isRevealablePhone("98765 43210")).toBe(false);
+        expect(isRevealablePhone("+91 9876543210")).toBe(false);
+        expect(isRevealablePhone(9876543210)).toBe(false);
+        expect(isRevealablePhone(undefined)).toBe(false);
     });
 });
 

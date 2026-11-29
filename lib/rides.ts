@@ -321,6 +321,21 @@ export const maskPhone = (phone: string) => {
     return `${digits.slice(0, 2)}${"*".repeat(digits.length - 4)}${digits.slice(-2)}`;
 };
 
+/**
+ * The pilot's number the user may see: masked until the ride is confirmed, then
+ * the full number the function copied from the rider's application. The stamps
+ * also guard against a full copy reaching an unconfirmed ride early.
+ */
+export const riderPhoneForUser = (ride: {
+    riderPhone?: string | null;
+    riderPhoneMasked?: string | null;
+    userConfirmedAt?: unknown;
+    riderConfirmedAt?: unknown;
+}): string | null => {
+    const confirmed = !!(ride.userConfirmedAt || ride.riderConfirmedAt);
+    return (confirmed ? ride.riderPhone : null) || ride.riderPhoneMasked || null;
+};
+
 /** How long the user has to cancel after a rider accepts; otherwise it confirms. */
 export const USER_CONFIRM_MS = 60_000;
 

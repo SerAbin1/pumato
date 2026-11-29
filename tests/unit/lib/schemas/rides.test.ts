@@ -65,6 +65,23 @@ describe("RideRequestSchema", () => {
         expect(parsed.riderPreference).toBe("female");
     });
 
+    it("allows the full rider number only once the function reveals it", () => {
+        expect(
+            RideRequestSchema.safeParse({
+                ...request,
+                status: "completed",
+                riderPhone: "9876543210",
+            }).success
+        ).toBe(true);
+        expect(
+            RideRequestSchema.safeParse({
+                ...request,
+                status: "completed",
+                riderPhone: "98******10",
+            }).success
+        ).toBe(false);
+    });
+
     it("accepts a scheduled ride booked by a signed-in user", () => {
         const scheduled = { ...request, userId: "u1", scheduledFor: new Date() };
         expect(RideRequestSchema.safeParse(scheduled).success).toBe(true);

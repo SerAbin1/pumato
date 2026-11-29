@@ -24,6 +24,7 @@ import {
     rideFeedbackUrl,
     userCanCancel,
     placesForCampus,
+    riderPhoneForUser,
     rideStatus,
     routesForCampus,
     scheduledTime,
@@ -550,6 +551,36 @@ describe("waitlisted campuses", () => {
 describe("maskPhone", () => {
     it("keeps the first and last two digits", () => {
         expect(maskPhone("9876543210")).toBe("98******10");
+    });
+});
+
+describe("riderPhoneForUser", () => {
+    const masked = "98******10";
+    const full = "9876543210";
+
+    it("shows only the masked number while the ride isn't confirmed", () => {
+        expect(riderPhoneForUser({ riderPhoneMasked: masked })).toBe(masked);
+        expect(riderPhoneForUser({ riderPhoneMasked: masked, riderPhone: full })).toBe(masked);
+    });
+
+    it("shows the full number once the user confirms", () => {
+        expect(
+            riderPhoneForUser({ riderPhoneMasked: masked, riderPhone: full, userConfirmedAt: 1 })
+        ).toBe(full);
+    });
+
+    it("shows the full number once a scheduled ride's rider confirms", () => {
+        expect(
+            riderPhoneForUser({ riderPhoneMasked: masked, riderPhone: full, riderConfirmedAt: 1 })
+        ).toBe(full);
+    });
+
+    it("keeps the masked number when the function hasn't copied a full one yet", () => {
+        expect(riderPhoneForUser({ riderPhoneMasked: masked, userConfirmedAt: 1 })).toBe(masked);
+    });
+
+    it("shows nothing when no number was snapshotted", () => {
+        expect(riderPhoneForUser({})).toBeNull();
     });
 });
 

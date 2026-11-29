@@ -219,6 +219,14 @@ export function maskPhone(phone: string): string {
     return `${digits.slice(0, 2)}${"*".repeat(digits.length - 4)}${digits.slice(-2)}`;
 }
 
+/** Mirrors PHONE_PATTERN in lib/schemas/rides.ts. */
+const PHONE_PATTERN = /^[0-9]{10}$/;
+
+/** Only a complete, valid rider number is worth copying onto a confirmed ride. */
+export function isRevealablePhone(value: unknown): value is string {
+    return typeof value === "string" && PHONE_PATTERN.test(value);
+}
+
 /** Whether a write should make the public completed-ride count refresh. */
 export function completionChanged(
     before: Record<string, unknown> | undefined,

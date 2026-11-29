@@ -56,7 +56,8 @@ const {
     subscribeRideAvailability,
     subscribeAdminRideRequests,
     offerHigherFare,
-    confirmRideByUser,
+    completeRideByPilot,
+    cancelRideByPilot,
     joinRideWaitlist,
     leaveRideWaitlist,
     subscribeWaitlistEntry,
@@ -103,17 +104,23 @@ describe("fetchRidesSettings", () => {
 });
 
 describe("createRideRequest", () => {
-    it("books a ride now with no schedule fields, linked to its user", async () => {
+    it("books a ride now with one passenger, no schedule, linked to its user", async () => {
         expect(await createRideRequest({ ...booking, riderPreference: "female" })).toBe("new-ride");
         const [ref, data] = mocks.addDoc.mock.calls[0];
         expect(ref).toEqual({ collection: "ride_requests" });
         expect(data).toMatchObject({
             status: "pending",
             riderPreference: "female",
+            passengers: 1,
             userId: "u1",
             createdAt: "SERVER_TS",
         });
         expect(data).not.toHaveProperty("scheduledFor");
+    });
+
+    it("forces one passenger even if a caller asks for two on a ride now", async () => {
+        await createRideRequest({ ...booking, passengers: 2, riderPreference: "any" });
+        expect(mocks.addDoc.mock.calls[0][1].passengers).toBe(1);
     });
 
     it("refuses a booking with no signed-in user", async () => {
@@ -173,11 +180,25 @@ describe("ride updates", () => {
         expect(mocks.updateDoc).not.toHaveBeenCalled();
     });
 
-    it("cancels a ride", async () => {
-        await cancelRideRequest("r1");
-        expect(mocks.updateDoc).toHaveBeenCalledWith(
+    it("cancels a ride while it waits for a pilot", async () => {
+        const tx = fakeTransactionFor({ "ride_requests/r1": { status: "pending", userId: "u1" } });
+        await cancelRideRequest("r1", "u1");
+        expect(tx.update).toHaveBeenCalledWith(
             { path: "ride_requests/r1" },
             { status: "cancelled", cancelledAt: "SERVER_TS" }
+        );
+        expect(tx.update).not.toHaveBeenCalledWith({ path: "riders/rider1" }, expect.anything());
+    });
+
+    it("frees the pilot when the user cancels an accepted ride", async () => {
+        const tx = fakeTransactionFor({
+            "ride_requests/r1": { status: "accepted", riderUid: "rider1", userId: "u1" },
+            "riders/rider1": { onRide: true },
+        });
+        await cancelRideRequest("r1", "u1");
+        expect(tx.update).toHaveBeenCalledWith(
+            { path: "riders/rider1" },
+            expect.objectContaining({ onRide: false })
         );
     });
 });
@@ -370,6 +391,20 @@ function fakeTransaction(data: Record<string, unknown> | null) {
     return tx;
 }
 
+/** Two-document transaction: refs are `{ path }`, so reads can differ per doc. */
+function fakeTransactionFor(byPath: Record<string, Record<string, unknown> | null>) {
+    const tx = {
+        get: vi.fn(async (ref: { path: string }) => {
+            const data = byPath[ref.path] ?? null;
+            return { exists: () => data !== null, data: () => data ?? undefined };
+        }),
+        update: vi.fn(),
+        set: vi.fn(),
+    };
+    mocks.runTransaction.mockImplementation(async (_db, fn) => fn(tx));
+    return tx;
+}
+
 describe("offerHigherFare", () => {
     it("adds the offer to the fare and returns the new one", async () => {
         const tx = fakeTransaction({ status: "pending", fare: 20 });
@@ -390,35 +425,78 @@ describe("offerHigherFare", () => {
 });
 
 describe("acceptRide", () => {
-    it("snapshots the rider's masked phone and rating for the user", async () => {
-        mocks.getDoc.mockResolvedValue({
-            exists: () => true,
-            data: () => ({ name: "Ravi", phone: "9876543210", ratingSum: 19, ratingCount: 4 }),
+    const rider = {
+        status: "approved",
+        online: true,
+        name: "Ravi",
+        phone: "9876543210",
+        ratingSum: 19,
+        ratingCount: 4,
+    };
+    const txWith = (
+        riderData: Record<string, unknown> | null = rider,
+        ride: Record<string, unknown> = { status: "pending" }
+    ) =>
+        fakeTransactionFor({
+            "ride_requests/r1": ride,
+            "riders/rider1": riderData,
         });
-        const tx = fakeTransaction({ status: "pending" });
+
+    it("locks the pilot and shares their number with the user in one transaction", async () => {
+        const tx = txWith();
         await acceptRide("r1", { uid: "rider1", name: "Ravi" });
 
-        expect(mocks.getDoc).toHaveBeenCalledWith({ path: "riders/rider1" });
+        expect(tx.get).toHaveBeenCalledWith({ path: "riders/rider1" });
         expect(tx.update).toHaveBeenCalledWith(
             { path: "ride_requests/r1" },
             {
                 status: "accepted",
                 riderUid: "rider1",
                 riderName: "Ravi",
+                riderPhone: "9876543210",
                 riderPhoneMasked: "98******10",
                 riderRating: 4.8,
                 riderRatingCount: 4,
                 acceptedAt: "SERVER_TS",
             }
         );
+        expect(tx.update).toHaveBeenCalledWith(
+            { path: "riders/rider1" },
+            expect.objectContaining({ onRide: true })
+        );
+    });
+
+    it("clears the previous pilot's cancel reason when another pilot takes it", async () => {
+        const tx = txWith(rider, {
+            status: "pending",
+            pilotCancelReason: "Wrong pickup",
+            pilotCancelledAt: { toDate: () => new Date() },
+        });
+        await acceptRide("r1", { uid: "rider1", name: "Ravi" });
+        const [, changes] = tx.update.mock.calls[0];
+        expect(changes.pilotCancelReason).toBe("DELETE");
+        expect(changes.pilotCancelledAt).toBe("DELETE");
+    });
+
+    it("stops an ON RIDE pilot from taking another request", async () => {
+        const tx = txWith({ ...rider, onRide: true });
+        await expect(acceptRide("r1", { uid: "rider1", name: "Ravi" })).rejects.toThrow(
+            "You're already on a ride"
+        );
+        expect(tx.update).not.toHaveBeenCalled();
+    });
+
+    it("refuses an offline or unapproved rider", async () => {
+        const offline = txWith({ ...rider, online: false });
+        await expect(acceptRide("r1", { uid: "rider1", name: "Ravi" })).rejects.toThrow();
+        const unapproved = txWith({ ...rider, status: "pending" });
+        await expect(acceptRide("r1", { uid: "rider1", name: "Ravi" })).rejects.toThrow();
+        expect(offline.update).not.toHaveBeenCalled();
+        expect(unapproved.update).not.toHaveBeenCalled();
     });
 
     it("leaves the rating off a rider nobody has rated yet", async () => {
-        mocks.getDoc.mockResolvedValue({
-            exists: () => true,
-            data: () => ({ name: "Ravi", phone: "9876543210" }),
-        });
-        const tx = fakeTransaction({ status: "pending" });
+        const tx = txWith({ ...rider, ratingSum: undefined, ratingCount: undefined });
         await acceptRide("r1", { uid: "rider1", name: "Ravi" });
         const [, changes] = tx.update.mock.calls[0];
         expect(changes).not.toHaveProperty("riderRating");
@@ -426,13 +504,79 @@ describe("acceptRide", () => {
     });
 });
 
-describe("confirmRideByUser", () => {
-    it("records the user's confirmation", async () => {
-        await confirmRideByUser("r1");
-        expect(mocks.updateDoc).toHaveBeenCalledWith(
+describe("completeRideByPilot", () => {
+    it("closes the ride and frees the pilot in one transaction", async () => {
+        const tx = fakeTransactionFor({
+            "ride_requests/r1": { status: "accepted", riderUid: "rider1" },
+            "riders/rider1": { onRide: true },
+        });
+        await completeRideByPilot("r1", "rider1");
+        expect(tx.update).toHaveBeenCalledWith(
             { path: "ride_requests/r1" },
-            { userConfirmedAt: "SERVER_TS" }
+            { status: "completed", completedAt: "SERVER_TS" }
         );
+        expect(tx.update).toHaveBeenCalledWith(
+            { path: "riders/rider1" },
+            expect.objectContaining({ onRide: false })
+        );
+    });
+
+    it("refuses to complete someone else's ride", async () => {
+        const tx = fakeTransactionFor({
+            "ride_requests/r1": { status: "accepted", riderUid: "someone-else" },
+        });
+        await expect(completeRideByPilot("r1", "rider1")).rejects.toThrow();
+        expect(tx.update).not.toHaveBeenCalled();
+    });
+});
+
+describe("cancelRideByPilot", () => {
+    const ride = {
+        status: "accepted",
+        riderUid: "rider1",
+        riderName: "Ravi",
+        riderPhone: "9876543210",
+        acceptedAt: { toDate: () => new Date() },
+    };
+
+    it("bounces the ride to the pool with a reason and frees the pilot", async () => {
+        const tx = fakeTransactionFor({
+            "ride_requests/r1": ride,
+            "riders/rider1": { onRide: true, online: true },
+        });
+        await cancelRideByPilot("r1", "rider1", "Wrong pickup");
+        expect(tx.update).toHaveBeenCalledWith(
+            { path: "ride_requests/r1" },
+            expect.objectContaining({
+                status: "pending",
+                pilotCancelReason: "Wrong pickup",
+                pilotCancelledAt: "SERVER_TS",
+                riderUid: "DELETE",
+            })
+        );
+        expect(tx.update).toHaveBeenCalledWith(
+            { path: "riders/rider1" },
+            expect.objectContaining({ onRide: false })
+        );
+    });
+
+    it("requires one of the allowed reasons", async () => {
+        fakeTransactionFor({ "ride_requests/r1": ride });
+        await expect(cancelRideByPilot("r1", "rider1", "because")).rejects.toThrow();
+        await expect(cancelRideByPilot("r1", "rider1", "")).rejects.toThrow();
+    });
+
+    it("refuses a ride another pilot owns or has already closed", async () => {
+        const other = fakeTransactionFor({
+            "ride_requests/r1": { ...ride, riderUid: "other" },
+        });
+        await expect(cancelRideByPilot("r1", "rider1", "Wrong pickup")).rejects.toThrow();
+        expect(other.update).not.toHaveBeenCalled();
+        const closed = fakeTransactionFor({
+            "ride_requests/r1": { ...ride, status: "completed" },
+        });
+        await expect(cancelRideByPilot("r1", "rider1", "Wrong pickup")).rejects.toThrow();
+        expect(closed.update).not.toHaveBeenCalled();
     });
 });
 

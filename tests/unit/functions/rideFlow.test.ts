@@ -6,11 +6,13 @@ import {
     fareIncrease,
     formatRideTime,
     inAudience,
+    isPilotAvailable,
+    isPilotCancelReason,
     isRevealablePhone,
     maskPhone,
     newRating,
+    pilotCancelLog,
     planScheduledRide,
-    planUserConfirmation,
     pushAudience,
     rideJustConfirmed,
     rideRequestBody,
@@ -177,6 +179,10 @@ describe("affectsAvailability", () => {
         expect(affectsAvailability(rider, { ...rider, online: false })).toBe(true);
     });
 
+    it("notices a female rider becoming unavailable while ON RIDE", () => {
+        expect(affectsAvailability(rider, { ...rider, onRide: true })).toBe(true);
+    });
+
     it("notices approval, gender changes and deletion", () => {
         expect(affectsAvailability({ ...rider, status: "pending" }, rider)).toBe(true);
         expect(affectsAvailability({ ...rider, gender: undefined }, rider)).toBe(true);
@@ -209,8 +215,31 @@ describe("availabilityByCampus", () => {
         });
     });
 
+    it("does not count a pilot already on a ride as online", () => {
+        expect(
+            availabilityByCampus([
+                { campusId: "PU", online: true, onRide: true },
+                { campusId: "PU", online: true },
+            ])
+        ).toEqual({ PU: { femaleApproved: true, femaleOnline: true } });
+        expect(availabilityByCampus([{ campusId: "PU", online: true, onRide: true }])).toEqual({
+            PU: { femaleApproved: true, femaleOnline: false },
+        });
+    });
+
     it("leaves out campuses with no female rider", () => {
         expect(availabilityByCampus([])).toEqual({});
+    });
+});
+
+describe("isPilotAvailable", () => {
+    const rider = { status: "approved", online: true };
+
+    it("needs an approved, online pilot who isn't already on a ride", () => {
+        expect(isPilotAvailable(rider)).toBe(true);
+        expect(isPilotAvailable({ ...rider, online: false })).toBe(false);
+        expect(isPilotAvailable({ ...rider, status: "pending" })).toBe(false);
+        expect(isPilotAvailable({ ...rider, onRide: true })).toBe(false);
     });
 });
 
@@ -271,6 +300,34 @@ describe("planUserConfirmation", () => {
             planUserConfirmation({ status: "pending", acceptedAt: at("16:00") }, at("16:02"))
         ).toBe(null);
         expect(planUserConfirmation({ status: "accepted" }, at("16:02"))).toBe(null);
+    });
+});
+
+describe("pilot cancellation reasons", () => {
+    it("accepts only the one-tap reasons the dashboard offers", () => {
+        expect(isPilotCancelReason("Wrong pickup")).toBe(true);
+        expect(isPilotCancelReason("No-show at pickup")).toBe(true);
+        expect(isPilotCancelReason("Vehicle problem")).toBe(true);
+        expect(isPilotCancelReason("Personal emergency")).toBe(true);
+        expect(isPilotCancelReason("made up later")).toBe(false);
+        expect(isPilotCancelReason(undefined)).toBe(false);
+    });
+
+    });
+
+    it("writes a log line for admin telegram", () => {
+        expect(
+            pilotCancelLog({
+                rideId: "r1",
+                riderName: "Ravi",
+                riderUid: "rider1",
+                reason: "Wrong pickup",
+                route: "Gate 1 → Library",
+                at: new Date("2026-10-25T10:30:00Z"),
+            })
+        ).toBe(
+            "🛑 Pilot cancelled a ride\nRide: r1 · Gate 1 → Library\nPilot: Ravi (rider1)\nReason: Wrong pickup\nAt: 2026-10-25T10:30:00.000Z"
+        );
     });
 });
 

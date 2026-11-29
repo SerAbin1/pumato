@@ -182,7 +182,8 @@ service cloud.firestore {
     // while their token still carries the `rider` claim.
     function isOnlineRider() {
       let rider = get(/databases/$(database)/documents/riders/$(request.auth.uid)).data;
-      return rider.status == 'approved' && rider.get('online', false) == true;
+      return rider.status == 'approved' && rider.get('online', false) == true
+        && rider.get('onRide', false) != true;
     }
 
     function isFemaleRider() {
@@ -202,12 +203,16 @@ service cloud.firestore {
         && resource.data.status in ['pending', 'rejected']
         && isValidRider(uid)
         && request.resource.data.createdAt == resource.data.createdAt;
-      // An approved rider goes online / offline from their dashboard; that is
-      // the only change they can make to their own rider doc.
+      // An approved rider goes online / offline from their dashboard, and a
+      // ride-now accept/complete/cancel toggles the ON RIDE lock. Those are the
+      // only changes they can make to their own rider doc.
       allow update: if request.auth != null && request.auth.uid == uid
         && resource.data.status == 'approved'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['online', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['online', 'onRide', 'updatedAt'])
         && request.resource.data.online is bool
+        && (!('onRide' in request.resource.data)
+            || request.resource.data.onRide is bool)
         && request.resource.data.updatedAt == request.time;
     }
 
@@ -248,11 +253,13 @@ service cloud.firestore {
         && request.resource.data.status == 'pending'
         && isText(request.resource.data.campusId, 40)
         && request.resource.data.riderPreference in ['any', 'female']
-        // MAX_PASSENGERS in lib/schemas/rides.ts.
+        // A ride now is always for one passenger; only scheduled rides take two.
         && (!('passengers' in request.resource.data)
             || (request.resource.data.passengers is int
                 && request.resource.data.passengers >= 1
-                && request.resource.data.passengers <= 2))
+                && request.resource.data.passengers <= 2
+                && (('scheduledFor' in request.resource.data)
+                    || request.resource.data.passengers == 1)))
         && (!('scheduledFor' in request.resource.data) || isValidSchedule(request.resource.data))
         // A ride now only: where they are when booking isn't where they'll be later.
         && (!('pickupLocation' in request.resource.data)
@@ -300,15 +307,6 @@ service cloud.firestore {
                 && 'acceptedAt' in resource.data
                 && resource.data.acceptedAt > request.time - duration.value(60, 's')));
 
-      // The user confirms the rider within their minute; the function does this
-      // for them if they close the app.
-      allow update: if request.auth != null
-        && resource.data.userId == request.auth.uid
-        && resource.data.status == 'accepted'
-        && !('userConfirmedAt' in resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userConfirmedAt'])
-        && request.resource.data.userConfirmedAt == request.time;
-
       // The signed-in user rates the rider of their completed ride, once.
       // RideRatingSchema in lib/schemas/rides.ts.
       allow update: if request.auth != null
@@ -320,17 +318,19 @@ service cloud.firestore {
         && request.resource.data.rating >= 1
         && request.resource.data.rating <= 5;
 
-      // Accept: an approved, online rider takes a pending ride. The transaction in
-      // acceptRide plus the `pending` check here make the first rider win. The
-      // masked phone and rating are snapshotted so the user can see who's coming.
+      // Accept: an approved, online rider who isn't ON RIDE takes a pending ride.
+      // The transaction in acceptRide plus the `pending` check make the first
+      // rider win; both contact numbers and the rating are snapshotted here.
       allow update: if isRider() && isOnlineRider()
         && resource.data.status == 'pending'
         && (resource.data.get('riderPreference', 'any') == 'any' || isFemaleRider())
         && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['status', 'riderUid', 'riderName', 'riderPhoneMasked', 'riderRating', 'riderRatingCount', 'acceptedAt'])
+            .hasOnly(['status', 'riderUid', 'riderName', 'riderPhone', 'riderPhoneMasked', 'riderRating', 'riderRatingCount', 'acceptedAt', 'pilotCancelReason', 'pilotCancelledAt'])
         && request.resource.data.status == 'accepted'
         && request.resource.data.riderUid == request.auth.uid
         && isText(request.resource.data.riderName, 80)
+        && (!('riderPhone' in request.resource.data)
+            || isPhone(request.resource.data.riderPhone))
         && (!('riderPhoneMasked' in request.resource.data)
             || isText(request.resource.data.riderPhoneMasked, 20))
         && (!('riderRating' in request.resource.data)
@@ -342,6 +342,29 @@ service cloud.firestore {
                 && request.resource.data.riderRatingCount > 0))
         && request.resource.data.acceptedAt == request.time;
 
+      // The pilot completes a ride now directly; there is no customer confirm step.
+      allow update: if isRider()
+        && resource.data.status == 'accepted'
+        && resource.data.riderUid == request.auth.uid
+        && !('scheduledFor' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt'])
+        && request.resource.data.status == 'completed'
+        && request.resource.data.completedAt == request.time;
+
+      // A pilot cancels with one of the fixed reasons: the ride goes back to
+      // the pool and the function logs the reason to admin telegram.
+      allow update: if isRider()
+        && resource.data.status == 'accepted'
+        && resource.data.riderUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'riderUid', 'riderName', 'riderPhone', 'riderPhoneMasked',
+            'riderRating', 'riderRatingCount', 'acceptedAt',
+            'pilotCancelReason', 'pilotCancelledAt'])
+        && request.resource.data.status == 'pending'
+        && !('riderUid' in request.resource.data)
+        && request.resource.data.pilotCancelReason in ['Wrong pickup', 'No-show at pickup', 'Vehicle problem', 'Personal emergency']
+        && request.resource.data.pilotCancelledAt == request.time;
+
       // Confirm a scheduled ride once the sweep has asked: only the rider who accepted it.
       allow update: if isRider()
         && resource.data.status == 'accepted'
@@ -350,13 +373,14 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['riderConfirmedAt'])
         && request.resource.data.riderConfirmedAt == request.time;
 
-      // Complete a confirmed ride: only the pilot who accepted it, and only
-      // once it's confirmed (the user's window resolved or, for a scheduled
-      // ride, its pilot confirmed). rideReadyToComplete in lib/rides.ts mirrors
-      // the guard; confirmation alone doesn't end the ride.
+      // Complete a confirmed scheduled ride: only the pilot who accepted it,
+      // and only once it's confirmed (its pilot confirmed). A ride now has no
+      // confirm step, so its own rule above lets the pilot close it directly.
+      // rideReadyToComplete in lib/rides.ts mirrors this guard for scheduled rides.
       allow update: if isRider()
         && resource.data.status == 'accepted'
         && resource.data.riderUid == request.auth.uid
+        && 'scheduledFor' in resource.data
         && ('userConfirmedAt' in resource.data || 'riderConfirmedAt' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt'])
         && request.resource.data.status == 'completed'

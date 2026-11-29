@@ -33,6 +33,7 @@ describe("RideScheduleSchema", () => {
         const schedule = { ...DEFAULT_RIDE_SCHEDULE, reminderMinutes: 15, confirmMinutes: 15 };
         expect(RideScheduleSchema.safeParse(schedule).success).toBe(false);
     });
+
 });
 
 const request = {
@@ -99,6 +100,34 @@ describe("RideRequestSchema", () => {
         expect(RideRequestSchema.safeParse(pinned).success).toBe(true);
     });
 
+    it("fixes a ride now to one passenger, while scheduled rides can take two", () => {
+        expect(RideRequestSchema.safeParse({ ...request, passengers: 1 }).success).toBe(true);
+        expect(RideRequestSchema.safeParse({ ...request, passengers: 2 }).success).toBe(false);
+        expect(
+            RideRequestSchema.safeParse({
+                ...request,
+                passengers: 2,
+                scheduledFor: new Date(),
+            }).success
+        ).toBe(true);
+    });
+
+    it("stores the pilot's number and cancellation reason once a ride is taken", () => {
+        const taken = { ...request, riderUid: "r1", riderPhone: "9876543210" };
+        expect(RideRequestSchema.safeParse(taken).success).toBe(true);
+        const cancelled = {
+            ...taken,
+            status: "pending" as const,
+            pilotCancelReason: "Wrong pickup",
+            pilotCancelledAt: new Date(),
+        };
+        expect(RideRequestSchema.safeParse(cancelled).success).toBe(true);
+        expect(
+            RideRequestSchema.safeParse({ ...cancelled, pilotCancelReason: "anything goes" })
+                .success
+        ).toBe(false);
+    });
+
     it("refuses a pin that isn't a real coordinate", () => {
         for (const pickupLocation of [
             { lat: 91, lng: 76.5, accuracy: 25 },
@@ -163,5 +192,10 @@ describe("RiderSchema", () => {
 
     it("refuses an unknown gender", () => {
         expect(RiderSchema.safeParse({ ...application, gender: "x" }).success).toBe(false);
+    });
+
+    it("tracks whether the pilot is locked onto a ride", () => {
+        expect(RiderSchema.parse({ ...application, onRide: true }).onRide).toBe(true);
+        expect(RiderSchema.parse(application).onRide).toBeUndefined();
     });
 });

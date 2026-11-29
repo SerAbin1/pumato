@@ -34,6 +34,15 @@ messaging.onBackgroundMessage((payload) => {
         renotify: true, // Still plays sound/vibration even if replacing
         vibrate: [200, 100, 200],
         data: payload.data,
+        // The ride page has the direct call button and the minute-long cancel.
+        ...(tag === "ride-accepted"
+            ? {
+                  actions: [
+                      { action: "call", title: "Call pilot" },
+                      { action: "cancel", title: "Cancel (1 min)" },
+                  ],
+              }
+            : {}),
     };
 
     self.registration.showNotification(title, notificationOptions);

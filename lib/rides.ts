@@ -7,7 +7,7 @@ import {
     istNow,
 } from "@/lib/ist";
 import { format12h } from "@/lib/formatters";
-import { WAITLISTED_CAMPUSES } from "@/lib/schemas/rides";
+import { PILOT_CANCEL_REASONS, WAITLISTED_CAMPUSES } from "@/lib/schemas/rides";
 import type { RideFares, RidePlace, RideRequestStatus, RideSchedule } from "@/lib/types";
 
 /** Short code the rider quotes in chat so the admin can find their application. */
@@ -129,6 +129,11 @@ export const DEFAULT_RIDE_SCHEDULE: RideSchedule = {
     minLeadMinutes: 30,
     maxDaysAhead: 3,
 };
+
+/** A ride now always carries exactly one passenger. */
+export const RIDE_NOW_PASSENGERS = 1;
+
+export { PILOT_CANCEL_REASONS };
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -317,7 +322,8 @@ export const maskPhone = (phone: string) => {
 /**
  * The pilot's number the user may see: masked until the ride is confirmed, then
  * the full number the function copied from the rider's application. The stamps
- * also guard against a full copy reaching an unconfirmed ride early.
+ * also guard against a full copy reaching an unconfirmed ride early. Ride-now
+ * rides get the number at accept instead; the UI uses the snapshot for those.
  */
 export const riderPhoneForUser = (ride: {
     riderPhone?: string | null;
@@ -329,16 +335,16 @@ export const riderPhoneForUser = (ride: {
     return (confirmed ? ride.riderPhone : null) || ride.riderPhoneMasked || null;
 };
 
-/** How long the user has to cancel after a rider accepts; otherwise it confirms. */
+/** How long a customer has to confirm or cancel after a pilot accepts. */
 export const USER_CONFIRM_MS = 60_000;
 
-/** When a rider's acceptance auto-confirms, from the stored timestamp. */
+/** When a scheduled ride's acceptance auto-confirms, from the stored timestamp. */
 export const userConfirmDeadline = (ride: { acceptedAt?: { toDate?: () => Date } | null }) =>
     ride.acceptedAt?.toDate?.()
         ? new Date(ride.acceptedAt.toDate().getTime() + USER_CONFIRM_MS)
         : null;
 
-/** Seconds left in the confirm window, or null once it has passed or there's nothing to confirm. */
+/** Seconds left in the scheduled confirm window, or null once it has passed. */
 export const secondsToConfirm = (
     ride: { acceptedAt?: { toDate?: () => Date } | null; userConfirmedAt?: unknown },
     now: Date
@@ -350,11 +356,29 @@ export const secondsToConfirm = (
     return left > 0 ? left : null;
 };
 
+/** How long a ride-now customer has to cancel; there's no confirm step for them. */
+export const CUSTOMER_CANCEL_MS = USER_CONFIRM_MS;
+
+/** Seconds left in that cancel window, or null once it has passed. */
+export const secondsToCancelAfterAccept = (
+    ride: { acceptedAt?: { toDate?: () => Date } | null },
+    now: Date
+) => {
+    const accepted = ride.acceptedAt?.toDate?.();
+    if (!accepted) return null;
+    const deadline = accepted.getTime() + CUSTOMER_CANCEL_MS;
+    const left = Math.ceil((deadline - now.getTime()) / 1000);
+    return left > 0 ? left : null;
+};
+
+/** True when the pilot is locked onto a ride and cannot take another one. */
+export const isOnRide = (rider: { onRide?: boolean } | null | undefined) => rider?.onRide === true;
+
 /**
- * Whether the pilot may end a confirmed ride. A ride now is confirmed once the
- * user's minute-long window resolves; a scheduled ride once its pilot confirms.
- * The pilot still has to press Complete — confirmation alone doesn't end it.
- * Mirrors the completion rule in firestore.rules.
+ * Whether the pilot may end a confirmed scheduled ride. The pilot still has to
+ * press Complete — confirmation alone doesn't end it. Ride-now rides have no
+ * confirm step, so the dashboard shows Complete as soon as one is accepted;
+ * the completion rule in firestore.rules mirrors both cases.
  */
 export const rideReadyToComplete = (ride: {
     status: RideRequestStatus;
@@ -363,10 +387,10 @@ export const rideReadyToComplete = (ride: {
 }) => ride.status === "accepted" && (!!ride.userConfirmedAt || !!ride.riderConfirmedAt);
 
 /**
- * Whether the user may still cancel their ride. Freely while it waits for a
- * pilot (until a scheduled ride's time), only inside the minute-long confirm
- * window once a rider has accepted, and never once the ride is confirmed —
- * only the pilot completes a confirmed ride, and the rules refuse those too.
+ * Whether the customer may still cancel. Freely while a ride waits for a pilot
+ * (which now stays open until accepted or cancelled), and for one minute after
+ * a pilot accepts. A ride now has no confirm tap; its minute simply closes on
+ * its own, then only the pilot can close the ride.
  */
 export const userCanCancel = (
     ride: {

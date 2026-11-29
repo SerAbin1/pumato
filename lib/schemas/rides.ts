@@ -50,6 +50,16 @@ export const RidesSettingsSchema = z.object({
     schedule: RideScheduleSchema,
 });
 
+/** The one-tap reasons a pilot can give for handing a ride back to the pool. */
+export const PILOT_CANCEL_REASONS = [
+    "Wrong pickup",
+    "No-show at pickup",
+    "Vehicle problem",
+    "Personal emergency",
+] as const;
+
+export const PilotCancelReasonSchema = z.enum(PILOT_CANCEL_REASONS);
+
 export const RIDER_STATUSES = ["pending", "approved", "rejected", "revoked"] as const;
 
 /** Only "female" changes anything: those riders also get female-preference requests. */
@@ -73,6 +83,8 @@ export const RiderSchema = z.object({
     status: z.enum(RIDER_STATUSES),
     // Set by the approved rider from their dashboard; online riders get ride requests.
     online: z.boolean().optional(),
+    // A locked-on ride: true from accepting until the pilot completes or cancels.
+    onRide: z.boolean().optional(),
     // Kept by the onRideRequestUpdated function as users rate this rider's rides.
     ratingSum: z.number().int().optional(),
     ratingCount: z.number().int().optional(),
@@ -158,16 +170,19 @@ export const RideRequestSchema = z
         // Snapshotted on accept, so the user can check who is coming without
         // being able to read the rider's whole application.
         riderPhoneMasked: z.string().max(20).optional(),
-        // The function copies the rider's real number here once the ride is
-        // confirmed, so the user can call them; masked until then.
+        // Copied from the rider's application on accept for ride-now calls, and
+        // by the function once a scheduled ride is confirmed (main's rule).
         riderPhone: z.string().regex(PHONE_PATTERN).optional(),
+        // A pilot handing the ride back: reason logged to admin telegram.
+        pilotCancelReason: PilotCancelReasonSchema.optional(),
+        pilotCancelledAt: z.any().optional(),
         riderRating: z.number().min(1).max(5).optional(),
         riderRatingCount: z.number().int().positive().optional(),
         acceptedAt: z.any().optional(),
         // The user's 1-minute window to cancel or confirm, then the function stamps it.
         userConfirmedAt: z.any().optional(),
         completedAt: z.any().optional(),
-        // A ride now nobody took within 7 minutes is cancelled by the sweep.
+        // A ride now nobody took within its live window is cancelled by the sweep.
         expiredAt: z.any().optional(),
         // Given once by the signed-in user who booked it; the function adds it to the
         // rider's total and stamps ratingCountedAt so a retry can't count it twice.
@@ -175,6 +190,11 @@ export const RideRequestSchema = z
         ratingCountedAt: z.any().optional(),
     })
     .refine((r) => r.pickupId !== r.dropId, "Pickup and drop must differ")
+    // A ride now is always one passenger; only a scheduled ride can take two.
+    .refine(
+        (r) => r.scheduledFor !== undefined || r.passengers === undefined || r.passengers === 1,
+        "A ride now takes one passenger"
+    )
     // Where they are when booking isn't where they'll be at a later time.
     .refine(
         (r) => r.scheduledFor === undefined || r.pickupLocation === undefined,

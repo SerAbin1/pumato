@@ -4,6 +4,7 @@ import {
     addDoc,
     collection,
     deleteDoc,
+    deleteField,
     doc,
     getDoc,
     getDocs,
@@ -20,6 +21,7 @@ import {
 } from "firebase/firestore";
 import type { Query, Unsubscribe } from "firebase/firestore";
 import {
+    PilotCancelReasonSchema,
     RideFaresSchema,
     RideRatingSchema,
     RideRequestSchema,
@@ -27,7 +29,13 @@ import {
     RidesSettingsSchema,
 } from "@/lib/schemas/rides";
 import { COLLECTIONS, SITE_CONTENT_DOCS } from "@/lib/constants";
-import { averageRating, DEFAULT_RIDE_SCHEDULE, FARE_OFFER_STEPS, maskPhone } from "@/lib/rides";
+import {
+    averageRating,
+    DEFAULT_RIDE_SCHEDULE,
+    FARE_OFFER_STEPS,
+    maskPhone,
+    RIDE_NOW_PASSENGERS,
+} from "@/lib/rides";
 import type {
     RideFares,
     RidePreference,
@@ -53,7 +61,14 @@ export const EMPTY_RIDES_SETTINGS: RidesSettings = {
 /** @returns rides settings, or empty defaults if the admin hasn't saved any yet */
 export async function fetchRidesSettings(): Promise<RidesSettings> {
     const snap = await getDoc(settingsRef());
-    return snap.exists() ? { ...EMPTY_RIDES_SETTINGS, ...snap.data() } : EMPTY_RIDES_SETTINGS;
+    if (!snap.exists()) return EMPTY_RIDES_SETTINGS;
+    // Merge nested schedule defaults too, so older settings keep the full
+    // reminder/confirm window even after new fields are added.
+    return {
+        ...EMPTY_RIDES_SETTINGS,
+        ...snap.data(),
+        schedule: { ...DEFAULT_RIDE_SCHEDULE, ...snap.data()?.schedule },
+    };
 }
 
 /** Drops fares for deleted places, so the map doesn't collect dead routes. */
@@ -158,6 +173,8 @@ export type RideBooking = Pick<
 export async function createRideRequest({ scheduledFor, ...data }: RideBooking): Promise<string> {
     const validated = RideRequestSchema.parse({
         ...data,
+        // A ride now takes exactly one passenger, whatever the caller passes.
+        ...(!scheduledFor && { passengers: RIDE_NOW_PASSENGERS }),
         ...(scheduledFor && { scheduledFor: Timestamp.fromDate(scheduledFor) }),
         status: "pending",
         createdAt: serverTimestamp(),
@@ -169,29 +186,46 @@ export async function createRideRequest({ scheduledFor, ...data }: RideBooking):
 /** Thrown by acceptRide when another rider got there first. */
 export const RIDE_TAKEN = "ride-taken";
 
-/** First rider to accept gets the ride; the transaction retries if two race. */
+/** First available rider to accept gets the ride; the transaction locks them both. */
 export async function acceptRide(
     requestId: string,
     rider: { uid: string; name: string }
 ): Promise<void> {
-    // Snapshot what the user may see about the rider: a masked number and their
-    // rating, not the rider's whole application.
-    const riderData = (await getDoc(doc(db, COLLECTIONS.RIDERS, rider.uid))).data() ?? {};
-    const masked = maskPhone(String(riderData.phone ?? ""));
-    const rating = averageRating(riderData);
     const ref = doc(db, COLLECTIONS.RIDE_REQUESTS, requestId);
+    const riderRef = doc(db, COLLECTIONS.RIDERS, rider.uid);
     await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (snap.data()?.status !== "pending") throw new Error(RIDE_TAKEN);
+        const [rideSnap, riderSnap] = await Promise.all([tx.get(ref), tx.get(riderRef)]);
+        if (rideSnap.data()?.status !== "pending") throw new Error(RIDE_TAKEN);
+        const riderData = riderSnap.data() ?? {};
+        if (riderData.status !== "approved" || riderData.online !== true) {
+            throw new Error("Go online before accepting a ride.");
+        }
+        if (riderData.onRide === true) throw new Error("You're already on a ride.");
+
+        // Snapshot the contact the user needs: masked in the card, full for calls.
+        const phone = String(riderData.phone ?? "");
+        const masked = maskPhone(phone);
+        const rating = averageRating(riderData);
         tx.update(ref, {
             status: "accepted",
             riderUid: rider.uid,
             riderName: rider.name,
+            ...(phone && { riderPhone: phone }),
             ...(masked && { riderPhoneMasked: masked }),
             ...(rating !== null && { riderRating: rating }),
             ...(riderData.ratingCount > 0 && { riderRatingCount: riderData.ratingCount }),
             acceptedAt: serverTimestamp(),
+            // A fresh pilot starts clean; the earlier reason is in the admin log.
+            ...(rideSnap.data()?.pilotCancelReason && {
+                pilotCancelReason: deleteField(),
+                pilotCancelledAt: deleteField(),
+            }),
         });
+        // A ride now locks the pilot until it closes. A ride booked ahead only
+        // locks them once the sweep marks it due.
+        if (!rideSnap.data()?.scheduledFor) {
+            tx.update(riderRef, { onRide: true, updatedAt: serverTimestamp() });
+        }
     });
 }
 
@@ -210,16 +244,34 @@ export async function confirmRide(requestId: string): Promise<void> {
     });
 }
 
+/** The customer confirms a ride-now pilot inside their minute; scheduled rides use confirmRide. */
+export async function confirmRideByUser(requestId: string): Promise<void> {
+    await updateDoc(doc(db, COLLECTIONS.RIDE_REQUESTS, requestId), {
+        userConfirmedAt: serverTimestamp(),
+    });
+}
+
 /** Drops the female-rider preference so every rider can take the request. */
 export async function widenRideRequest(requestId: string): Promise<void> {
     await updateDoc(doc(db, COLLECTIONS.RIDE_REQUESTS, requestId), { riderPreference: "any" });
 }
 
-/** The user cancels their scheduled ride. */
-export async function cancelRideRequest(requestId: string): Promise<void> {
-    await updateDoc(doc(db, COLLECTIONS.RIDE_REQUESTS, requestId), {
-        status: "cancelled",
-        cancelledAt: serverTimestamp(),
+/** The user cancels their ride and frees the pilot if one had accepted it. */
+export async function cancelRideRequest(requestId: string, userId: string): Promise<void> {
+    const ref = doc(db, COLLECTIONS.RIDE_REQUESTS, requestId);
+    await runTransaction(db, async (tx) => {
+        const data = (await tx.get(ref)).data();
+        if (!data || data.userId !== userId) throw new Error("This isn't your ride.");
+        if (!["pending", "accepted"].includes(String(data.status))) {
+            throw new Error("This ride is already closed.");
+        }
+        tx.update(ref, { status: "cancelled", cancelledAt: serverTimestamp() });
+        if (data.riderUid) {
+            tx.update(doc(db, COLLECTIONS.RIDERS, String(data.riderUid)), {
+                onRide: false,
+                updatedAt: serverTimestamp(),
+            });
+        }
     });
 }
 
@@ -245,10 +297,50 @@ export async function offerHigherFare(requestId: string, increment: number): Pro
     });
 }
 
-/** The user accepts the rider within their minute; otherwise the sweep confirms for them. */
-export async function confirmRideByUser(requestId: string): Promise<void> {
-    await updateDoc(doc(db, COLLECTIONS.RIDE_REQUESTS, requestId), {
-        userConfirmedAt: serverTimestamp(),
+/** Pilot-only: closes the ride; the trigger frees them and updates the stats. */
+export async function completeRideByPilot(requestId: string, riderUid: string): Promise<void> {
+    const ref = doc(db, COLLECTIONS.RIDE_REQUESTS, requestId);
+    const riderRef = doc(db, COLLECTIONS.RIDERS, riderUid);
+    await runTransaction(db, async (tx) => {
+        const data = (await tx.get(ref)).data();
+        if (data?.status !== "accepted" || data.riderUid !== riderUid) {
+            throw new Error("This ride isn't yours to complete.");
+        }
+        tx.update(ref, { status: "completed", completedAt: serverTimestamp() });
+        tx.update(riderRef, { onRide: false, updatedAt: serverTimestamp() });
+    });
+}
+
+/**
+ * Pilot-only: hands an accepted ride back to the pool with a fixed reason.
+ * The trigger logs it to admin telegram and re-notifies the other pilots.
+ */
+export async function cancelRideByPilot(
+    requestId: string,
+    riderUid: string,
+    reason: string
+): Promise<void> {
+    const validReason = PilotCancelReasonSchema.parse(reason);
+    const ref = doc(db, COLLECTIONS.RIDE_REQUESTS, requestId);
+    const riderRef = doc(db, COLLECTIONS.RIDERS, riderUid);
+    await runTransaction(db, async (tx) => {
+        const data = (await tx.get(ref)).data();
+        if (data?.status !== "accepted" || data.riderUid !== riderUid) {
+            throw new Error("This ride isn't yours to cancel.");
+        }
+        tx.update(ref, {
+            status: "pending",
+            riderUid: deleteField(),
+            riderName: deleteField(),
+            riderPhone: deleteField(),
+            riderPhoneMasked: deleteField(),
+            riderRating: deleteField(),
+            riderRatingCount: deleteField(),
+            acceptedAt: deleteField(),
+            pilotCancelReason: validReason,
+            pilotCancelledAt: serverTimestamp(),
+        });
+        tx.update(riderRef, { onRide: false, updatedAt: serverTimestamp() });
     });
 }
 

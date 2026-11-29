@@ -25,12 +25,15 @@ import {
     formatFare,
     formatRideTime,
     isDueSoon,
+    isOnRide,
     occupiesRider,
     passengersLabel,
     pickupAccuracyLabel,
     pickupMapsUrl,
     rideReadyToComplete,
+    PILOT_CANCEL_REASONS,
     scheduledTime,
+    secondsToCancelAfterAccept,
     secondsToConfirm,
     splitRequests,
 } from "@/lib/rides";
@@ -46,6 +49,8 @@ import {
 import {
     acceptRide,
     completeRide,
+    cancelRideByPilot,
+    completeRideByPilot,
     confirmRide,
     fetchRiderCompletedRides,
     fetchRidesSettings,
@@ -71,6 +76,7 @@ import type {
 } from "@/lib/types";
 import { isIOS, unblockSteps, homeScreenSteps } from "@/lib/notificationHelp";
 import AuthCard from "../rides/components/AuthCard";
+import ConfirmModal from "../components/ConfirmModal";
 import RidesShell, { mainColumn, sideColumn, Steps } from "../rides/components/RidesShell";
 import { CountdownTimer } from "../rides/components/CountdownTimer";
 import { cardClass, primaryButton, secondaryButton } from "../rides/styles";
@@ -286,25 +292,29 @@ function FinishedRow({ ride }: { ride: CompletedRide }) {
     );
 }
 
-/** Rides this rider accepted and hasn't finished: shows the user's contact. */
+/** Rides this pilot accepted and hasn't finished: contact, complete and cancel. */
 function MyRides({
     rides,
     finished,
     schedule,
+    riderUid,
     now,
 }: {
     rides: RideRequest[] | null;
     // Completed rides of the last few hours, from the browser's cache.
     finished: CompletedRide[];
     schedule: RideSchedule;
+    riderUid: string;
     now: Date;
 }) {
     const [busy, setBusy] = useState<string | null>(null);
+    const [completing, setCompleting] = useState<RideRequest | null>(null);
+    const [cancelling, setCancelling] = useState<RideRequest | null>(null);
 
-    const act = async (id: string, action: (id: string) => Promise<void>, failure: string) => {
+    const act = async (id: string, action: () => Promise<void>, failure: string) => {
         setBusy(id);
         try {
-            await action(id);
+            await action();
         } catch (error) {
             console.error(failure, error);
             toast.error(`${failure} Please try again.`);
@@ -326,10 +336,9 @@ function MyRides({
             {sorted.map((r) => {
                 const asked = r.confirmRequestedAt?.toDate?.() as Date | undefined;
                 const needsConfirm = !!asked && !r.riderConfirmedAt;
-                // Customer's 1-minute confirm window after a ride-now is accepted.
-                // Null once confirmed or expired, so the else branch shows confirmed + phone.
-                const secondsLeft = secondsToConfirm(r, now);
-                const awaitingCustomerConfirm = r.status === "accepted" && secondsLeft !== null;
+                // The customer has a minute to change their mind; no confirmation
+                // is needed from either side to keep the ride going.
+                const secondsLeft = secondsToCancelAfterAccept(r, now);
                 return (
                     <div key={r.id} className={rowClass}>
                         <RideSummary
@@ -354,7 +363,11 @@ function MyRides({
                                 </p>
                                 <button
                                     onClick={() =>
-                                        act(r.id, confirmRide, "Couldn't confirm the ride.")
+                                        act(
+                                            r.id,
+                                            () => confirmRide(r.id),
+                                            "Couldn't confirm the ride."
+                                        )
                                     }
                                     disabled={busy === r.id}
                                     className={primaryButton}
@@ -363,50 +376,97 @@ function MyRides({
                                 </button>
                             </div>
                         )}
-                        {r.status === "accepted" ? (
-                            awaitingCustomerConfirm ? (
-                                <div className="space-y-2">
-                                    <div className="flex justify-center">
-                                        <CountdownTimer
-                                            secondsLeft={secondsLeft}
-                                            totalSeconds={60}
-                                            size={72}
-                                        />
+                        {r.status === "accepted" && (
+                            <>
+                                {scheduledTime(r) && secondsToConfirm(r, now) !== null && (
+                                    <div className="space-y-2">
+                                        <div className="flex justify-center">
+                                            <CountdownTimer
+                                                secondsLeft={secondsToConfirm(r, now) ?? 0}
+                                                totalSeconds={60}
+                                                size={72}
+                                            />
+                                        </div>
+                                        <p className="text-xs text-gray-400 text-center">
+                                            Ride will be confirmed in {secondsToConfirm(r, now)}s
+                                        </p>
                                     </div>
-                                    <p className="text-xs text-gray-400 text-center">
-                                        Ride will be confirmed in {secondsLeft}s
-                                    </p>
-                                </div>
-                            ) : (
-                                <>
+                                )}
+                                <a
+                                    href={`tel:${r.phone}`}
+                                    className={scheduledTime(r) ? secondaryButton : primaryButton}
+                                >
+                                    <Phone size={18} /> Call{" "}
+                                    {scheduledTime(r) ? r.phone : (r.name ?? "customer")}
+                                </a>
+                                {scheduledTime(r) && r.riderConfirmedAt && (
                                     <p className="text-xs text-emerald-300 text-center">
                                         Ride confirmed
                                     </p>
-                                    <a href={`tel:${r.phone}`} className={secondaryButton}>
-                                        <Phone size={18} /> Call {r.phone}
-                                    </a>
-                                    {rideReadyToComplete(r) && (
+                                )}
+                                {(scheduledTime(r) ? rideReadyToComplete(r) : true) && (
+                                    <button
+                                        onClick={() => setCompleting(r)}
+                                        disabled={busy === r.id}
+                                        className={
+                                            scheduledTime(r) ? primaryButton : secondaryButton
+                                        }
+                                    >
+                                        <Check size={18} /> Complete ride
+                                    </button>
+                                )}
+                                {!scheduledTime(r) && secondsLeft !== null && (
+                                    <p className="text-xs text-gray-500 text-center">
+                                        Customer can cancel for {secondsLeft}s
+                                    </p>
+                                )}
+                                {cancelling?.id === r.id ? (
+                                    <div className="space-y-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3">
+                                        <p className="text-xs font-bold text-red-200">
+                                            Why are you cancelling? One tap sends it back to the
+                                            pool.
+                                        </p>
+                                        <div className="flex flex-wrap gap-2">
+                                            {PILOT_CANCEL_REASONS.map((reason) => (
+                                                <button
+                                                    key={reason}
+                                                    onClick={() =>
+                                                        act(
+                                                            r.id,
+                                                            async () => {
+                                                                await cancelRideByPilot(
+                                                                    r.id,
+                                                                    riderUid,
+                                                                    reason
+                                                                );
+                                                                setCancelling(null);
+                                                            },
+                                                            "Couldn't cancel the ride."
+                                                        )
+                                                    }
+                                                    disabled={busy === r.id}
+                                                    className="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-bold text-gray-200"
+                                                >
+                                                    {reason}
+                                                </button>
+                                            ))}
+                                        </div>
                                         <button
-                                            onClick={() =>
-                                                act(r.id, completeRide, "Couldn't complete the ride.")
-                                            }
-                                            disabled={busy === r.id}
-                                            className={primaryButton}
+                                            onClick={() => setCancelling(null)}
+                                            className="text-xs text-gray-400 hover:text-white"
                                         >
-                                            {busy === r.id ? (
-                                                <Loader2 size={18} className="animate-spin" />
-                                            ) : (
-                                                <Check size={18} />
-                                            )}
-                                            Complete ride
+                                            Keep the ride
                                         </button>
-                                    )}
-                                </>
-                            )
-                        ) : (
-                            <a href={`tel:${r.phone}`} className={secondaryButton}>
-                                <Phone size={18} /> Call {r.phone}
-                            </a>
+                                    </div>
+                                ) : (
+                                    <button
+                                        onClick={() => setCancelling(r)}
+                                        className="w-full text-xs text-gray-500 hover:text-red-400"
+                                    >
+                                        Can&apos;t do this ride? Cancel
+                                    </button>
+                                )}
+                            </>
                         )}
                         {r.pickupLocation && (
                             <a
@@ -425,6 +485,26 @@ function MyRides({
             {settled.map((r) => (
                 <FinishedRow key={r.id} ride={r} />
             ))}
+            <ConfirmModal
+                isOpen={completing !== null}
+                onClose={() => setCompleting(null)}
+                onConfirm={() => {
+                    const ride = completing;
+                    setCompleting(null);
+                    if (ride) {
+                        void act(
+                            ride.id,
+                            () => completeRideByPilot(ride.id, riderUid),
+                            "Couldn't complete the ride."
+                        );
+                    }
+                }}
+                title="Ride Completed"
+                message="Mark this ride as finished? The customer will be able to rate you and you'll go back online."
+                confirmLabel="Ride Completed"
+                cancelLabel="Not yet"
+                isDanger={false}
+            />
         </div>
     );
 }
@@ -445,6 +525,7 @@ function RideRequests({
     rider,
     online,
     hasActiveRide,
+    onRide,
     schedule,
     now,
 }: {
@@ -452,6 +533,7 @@ function RideRequests({
     online: boolean;
     // null while the rider's own rides are still loading
     hasActiveRide: boolean | null;
+    onRide: boolean;
     schedule: RideSchedule;
     now: Date;
 }) {
@@ -489,8 +571,8 @@ function RideRequests({
             const at = scheduledTime(ride);
             toast.success(
                 at && !isDueSoon(at, new Date(), schedule)
-                    ? `Ride accepted. We'll ask you to confirm ${schedule.reminderMinutes} min before.`
-                    : "Ride accepted. Call the user now."
+                    ? `Ride claimed. We'll ask you to confirm ${schedule.reminderMinutes} min before.`
+                    : "Ride accepted. You're ON RIDE — call the user now."
             );
         } catch (error) {
             // Once another rider has it, the request is no longer readable to us.
@@ -516,7 +598,7 @@ function RideRequests({
             <RideSummary ride={r} detail={scheduledTime(r) ? null : formatRequested(r)} />
             <button
                 onClick={() => accept(r)}
-                disabled={accepting !== null || blocked}
+                disabled={accepting !== null || blocked || onRide}
                 className={primaryButton}
             >
                 {accepting === r.id ? (
@@ -547,12 +629,12 @@ function RideRequests({
             </p>
         ) : (
             <>
-                {hasActiveRide && (
+                {onRide && (
                     <p className="text-center text-sm text-orange-300">
-                        You&apos;re already on a ride. Complete it to take another.
+                        You&apos;re ON RIDE. Complete or cancel it before taking another.
                     </p>
                 )}
-                {live.map((r) => row(r, hasActiveRide !== false))}
+                {live.map((r) => row(r, hasActiveRide !== false || onRide))}
             </>
         );
     } else {
@@ -776,6 +858,7 @@ function NotificationNotice({
 function Dashboard({ user, rider }: { user: User; rider: Rider }) {
     // From the live rider doc, so it also follows a switch made on another device.
     const online = rider.online === true;
+    const lockedOnRide = isOnRide(rider);
     const [busy, setBusy] = useState(false);
     const { permission, request } = useFcmToken(user);
     const completed = useCompletedRides(user.uid);
@@ -818,22 +901,28 @@ function Dashboard({ user, rider }: { user: User; rider: Rider }) {
                 <div className={cardClass}>
                     <div className="flex items-center gap-3">
                         <span
-                            className={`w-3 h-3 rounded-full ${online ? "bg-green-400" : "bg-gray-600"}`}
+                            className={`w-3 h-3 rounded-full ${lockedOnRide ? "bg-orange-400" : online ? "bg-green-400" : "bg-gray-600"}`}
                         />
                         <div>
                             <h2 className="font-black">
-                                {online ? "You're online" : "You're offline"}
+                                {lockedOnRide
+                                    ? "You're ON RIDE"
+                                    : online
+                                      ? "You're online"
+                                      : "You're offline"}
                             </h2>
                             <p className="text-xs text-gray-500">
-                                {online
-                                    ? "You'll be notified of new ride requests."
-                                    : "Go online to start getting ride requests."}
+                                {lockedOnRide
+                                    ? "Finish this ride with Complete or Cancel, then you're live again."
+                                    : online
+                                      ? "You'll be notified of new ride requests."
+                                      : "Go online to start getting ride requests."}
                             </p>
                         </div>
                     </div>
                     <button
                         onClick={toggleOnline}
-                        disabled={busy}
+                        disabled={busy || lockedOnRide}
                         className={online ? secondaryButton : primaryButton}
                     >
                         {busy ? (
@@ -841,7 +930,7 @@ function Dashboard({ user, rider }: { user: User; rider: Rider }) {
                         ) : (
                             <Power size={20} />
                         )}
-                        {online ? "Go offline" : "Go online"}
+                        {lockedOnRide ? "On ride" : online ? "Go offline" : "Go online"}
                     </button>
                 </div>
 
@@ -849,6 +938,7 @@ function Dashboard({ user, rider }: { user: User; rider: Rider }) {
                     rides={myRides}
                     finished={completed.recent(now)}
                     schedule={schedule}
+                    riderUid={user.uid}
                     now={now}
                 />
                 <div className="max-lg:order-last">
@@ -862,6 +952,7 @@ function Dashboard({ user, rider }: { user: User; rider: Rider }) {
                     rider={rider}
                     online={online}
                     hasActiveRide={hasActiveRide}
+                    onRide={lockedOnRide}
                     schedule={schedule}
                     now={now}
                 />
@@ -942,9 +1033,9 @@ export default function PilotDashboardPage() {
                     steps={[
                         "Go online whenever you're free to give rides.",
                         "You'll be notified of every new ride request, and of rides booked ahead.",
-                        "The first pilot to accept gets it, along with the user's number.",
+                        "The first online pilot to accept gets it, along with the user's number, and is ON RIDE until they close it.",
                         "For a scheduled ride, confirm when we ask, shortly before it starts.",
-                        "Call the user, give the ride, then mark it complete.",
+                        "Call the user, give the ride, then tap Complete ride. If you can't make it, cancel with a reason and it goes back to the pool.",
                     ]}
                 />
             )}

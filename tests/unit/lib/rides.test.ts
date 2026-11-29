@@ -28,6 +28,7 @@ import {
     rideStatus,
     routesForCampus,
     scheduledTime,
+    secondsToCancelAfterAccept,
     secondsToConfirm,
     splitRequests,
     riderRef,
@@ -604,6 +605,29 @@ describe("secondsToConfirm", () => {
     });
 });
 
+describe("secondsToCancelAfterAccept", () => {
+    const acceptedAt = { toDate: () => istInstant("2026-10-24", "22:10") };
+
+    it("counts down the minute a customer has to cancel after a pilot accepts", () => {
+        expect(secondsToCancelAfterAccept({ acceptedAt }, istInstant("2026-10-24", "22:10"))).toBe(
+            60
+        );
+        expect(
+            secondsToCancelAfterAccept(
+                { acceptedAt },
+                new Date(istInstant("2026-10-24", "22:10").getTime() + 30_000)
+            )
+        ).toBe(30);
+    });
+
+    it("stops once the minute passes or when there's no acceptance", () => {
+        expect(
+            secondsToCancelAfterAccept({ acceptedAt }, istInstant("2026-10-24", "22:11"))
+        ).toBeNull();
+        expect(secondsToCancelAfterAccept({}, istInstant("2026-10-24", "22:11"))).toBeNull();
+    });
+});
+
 describe("userCanCancel", () => {
     const bookedAt = { toDate: () => istInstant("2026-10-24", "22:10") };
     const acceptedAt = { toDate: () => istInstant("2026-10-24", "22:12") };
@@ -627,7 +651,7 @@ describe("userCanCancel", () => {
         ).toBe(true);
     });
 
-    it("allows cancelling an accepted ride only inside the confirm window", () => {
+    it("allows cancelling an accepted ride only inside the minute after acceptance", () => {
         expect(
             userCanCancel(
                 { status: "accepted", acceptedAt, createdAt: bookedAt },

@@ -135,12 +135,13 @@ interface AvailabilityRider {
     status?: string;
     gender?: string;
     online?: boolean;
+    onRide?: boolean;
     campusId?: string;
 }
 
 const availabilityKey = (r: AvailabilityRider | undefined) =>
     r?.status === "approved" && r.gender === "female"
-        ? `${r.campusId}:${r.online ? "online" : "approved"}`
+        ? `${r.campusId}:${r.online ? (r.onRide ? "onRide" : "online") : "approved"}`
         : "none";
 
 /** Whether a rider doc change can move a campus's female availability flags. */
@@ -154,15 +155,24 @@ export interface CampusAvailability {
     femaleOnline: boolean;
 }
 
-/** Each campus's flags from its approved female riders; a campus with none is left out. */
-export function availabilityByCampus(femaleRiders: { campusId: string; online?: boolean }[]) {
+/**
+ * Each campus's flags from its approved female riders; a campus with none is
+ * left out. A pilot locked onto a ride isn't available for a new one.
+ */
+export function availabilityByCampus(
+    femaleRiders: { campusId: string; online?: boolean; onRide?: boolean }[]
+) {
     const byCampus: Record<string, CampusAvailability> = {};
-    for (const { campusId, online } of femaleRiders) {
+    for (const { campusId, online, onRide } of femaleRiders) {
         const flags = (byCampus[campusId] ??= { femaleApproved: true, femaleOnline: false });
-        if (online) flags.femaleOnline = true;
+        if (online && !onRide) flags.femaleOnline = true;
     }
     return byCampus;
 }
+
+/** A request may only be taken by an approved, online pilot who isn't on a ride. */
+export const isPilotAvailable = (rider: { status?: string; online?: boolean; onRide?: boolean }) =>
+    rider.status === "approved" && rider.online === true && rider.onRide !== true;
 
 /** Mirrors RideRatingSchema in lib/schemas/rides.ts. */
 const isRating = (value: unknown): value is number =>
@@ -190,6 +200,44 @@ export function planUserConfirmation(
     return now.getTime() >= ride.acceptedAt.getTime() + USER_CONFIRM_MINUTES * MINUTE_MS
         ? "confirm"
         : null;
+}
+
+/** Mirrors PILOT_CANCEL_REASONS in lib/rides.ts: one tap, then a logged reason. */
+export const PILOT_CANCEL_REASONS = [
+    "Wrong pickup",
+    "No-show at pickup",
+    "Vehicle problem",
+    "Personal emergency",
+] as const;
+
+export const isPilotCancelReason = (
+    value: unknown
+): value is (typeof PILOT_CANCEL_REASONS)[number] =>
+    typeof value === "string" && (PILOT_CANCEL_REASONS as readonly string[]).includes(value);
+
+/** The single admin-telegram line written when a pilot hands a ride back. */
+export function pilotCancelLog({
+    rideId,
+    riderName,
+    riderUid,
+    reason,
+    route,
+    at,
+}: {
+    rideId: string;
+    riderName: string;
+    riderUid: string;
+    reason: string;
+    route: string;
+    at: Date;
+}): string {
+    return [
+        "🛑 Pilot cancelled a ride",
+        `Ride: ${rideId} · ${route}`,
+        `Pilot: ${riderName} (${riderUid})`,
+        `Reason: ${reason}`,
+        `At: ${at.toISOString()}`,
+    ].join("\n");
 }
 
 /** How much a user raised the fare in an update, or null if they didn't. */
@@ -222,7 +270,8 @@ export function isRevealablePhone(value: unknown): value is string {
  * Whether this write confirmed an accepted ride: the user's minute-long window
  * resolved (their tap or the sweep's auto-confirm), or a scheduled rider
  * confirmed. Confirmation reveals the pilot's number but no longer completes
- * the ride — that's the pilot's Complete button.
+ * the ride — that's the pilot's Complete button. Ride-now rides already carry
+ * the pilot's number from acceptance.
  */
 export function rideJustConfirmed(
     before: Record<string, unknown> | undefined,

@@ -9,6 +9,7 @@ import type { DocumentData, DocumentReference } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { getFcmTokensByUids } from "./fcm-tokens";
 import { DAY_MS, IST_TIME_ZONE } from "./ist";
+import { notifyAdminTelegram } from "./admin-telegram";
 import {
     affectsAvailability,
     availabilityByCampus,
@@ -17,8 +18,11 @@ import {
     fareIncrease,
     formatRideTime,
     inAudience,
+    isPilotAvailable,
+    isPilotCancelReason,
     isRevealablePhone,
     newRating,
+    pilotCancelLog,
     planScheduledRide,
     planUserConfirmation,
     pushAudience,
@@ -66,7 +70,10 @@ async function pushRiders({ campusId, onlineOnly, gender }: PushAudience, push: 
     if (onlineOnly) riders = riders.where("online", "==", true);
     const snap = await riders.get();
     await pushUids(
-        snap.docs.filter((doc) => inAudience(doc.data(), gender)).map((doc) => doc.id),
+        snap.docs
+            .filter((doc) => isPilotAvailable(doc.data()))
+            .filter((doc) => inAudience(doc.data(), gender))
+            .map((doc) => doc.id),
         push
     );
 }
@@ -102,16 +109,16 @@ const requestPush = (data: DocumentData, title: string): Push => {
     };
 };
 
-/** "Ravi · 4.8★ · 98******10 accepted Gate 1 → Library · ₹20. Confirm within 1 minute." */
+/** "Ravi accepted Gate 1 → Library · ₹20. Call them now; you can cancel for 1 minute." */
 const acceptedBody = (data: DocumentData): string => {
     const rider = [
         data.riderName as string,
         typeof data.riderRating === "number" ? `${data.riderRating}★` : null,
-        data.riderPhoneMasked as string | undefined,
     ]
         .filter(Boolean)
         .join(" · ");
-    return `${rider} accepted ${rideRequestBody(rideOf(data))}. Confirm within ${USER_CONFIRM_MINUTES} minute or it confirms automatically.`;
+    const phone = data.riderPhone as string | undefined;
+    return `${rider} accepted ${rideRequestBody(rideOf(data))}.${phone ? ` Call ${phone}.` : ""} Tap to cancel within 1 minute.`;
 };
 
 /**
@@ -133,9 +140,18 @@ export const notifyRidersOfRequest = onDocumentCreated(
     }
 );
 
+/** The client transaction does this too; the trigger also catches admin writes. */
+async function freePilot(uid: unknown) {
+    if (typeof uid !== "string") return;
+    await db
+        .collection("riders")
+        .doc(uid)
+        .update({ onRide: false, updatedAt: FieldValue.serverTimestamp() });
+}
+
 /**
- * Follows the user's changes to their request: dropping the female-rider
- * preference reaches the other riders, and cancelling tells the accepted rider.
+ * Follows changes to a request: a new pilot reaches the user, a pilot's cancel
+ * returns it to the pool (with an admin log), and a closed ride frees its pilot.
  */
 export const onRideRequestUpdated = onDocumentUpdated(
     "ride_requests/{requestId}",
@@ -178,15 +194,58 @@ export const onRideRequestUpdated = onDocumentUpdated(
             );
         }
 
-        // The rider accepted: the user checks who is coming and can cancel for a minute.
+        // Acceptance tells the customer who's coming, with a call link and a
+        // minute to cancel. No extra confirm step; the pilot closes the ride.
         if (before.status === "pending" && after.status === "accepted" && after.userId) {
             await pushUids([after.userId], {
-                title: "Pilot found",
+                title: `${after.riderName ?? "Your pilot"} accepted your ride`,
                 body: acceptedBody(after),
                 tag: "ride-accepted",
-                ttl: (USER_CONFIRM_MINUTES + 2) * 60,
+                ttl: 5 * 60,
                 targetUrl: USER_URL,
             });
+        }
+
+        // A pilot handed it back: free them, tell the user, and put it in front
+        // of the other online pilots again.
+        const pilotCancelled =
+            before.status === "accepted" &&
+            after.status === "pending" &&
+            isPilotCancelReason(after.pilotCancelReason);
+        if (pilotCancelled) {
+            await freePilot(before.riderUid);
+            if (after.userId) {
+                await pushUids([after.userId], {
+                    title: "Pilot cancelled your ride",
+                    body: `${rideRequestBody(rideOf(after))} is back with the pilots.`,
+                    tag: "ride-pilot-cancelled",
+                    ttl: 30 * 60,
+                    targetUrl: USER_URL,
+                });
+            }
+            await pushRiders(
+                pushAudience("rebroadcast", rideOf(after)),
+                requestPush(after, "Ride back in the pool")
+            );
+            await notifyAdminTelegram(
+                pilotCancelLog({
+                    rideId: event.params.requestId,
+                    riderName: String(before.riderName ?? "unknown"),
+                    riderUid: String(before.riderUid ?? "unknown"),
+                    reason: String(after.pilotCancelReason),
+                    route: `${after.pickupName} → ${after.dropName}`,
+                    at: new Date(),
+                })
+            );
+        }
+
+        // User cancelled or pilot completed: either way the pilot is live again.
+        if (
+            before.status === "accepted" &&
+            (after.status === "cancelled" || after.status === "completed") &&
+            !pilotCancelled
+        ) {
+            await freePilot(before.riderUid);
         }
 
         if (after.status === "cancelled" && before.status === "accepted" && before.riderUid) {
@@ -372,6 +431,7 @@ export const ridersAvailability = onDocumentWritten("riders/{uid}", async (event
                 riders.docs.map((doc) => ({
                     campusId: doc.get("campusId"),
                     online: doc.get("online"),
+                    onRide: doc.get("onRide"),
                 }))
             )
         );
@@ -391,17 +451,13 @@ async function writeRideStats(fields: Record<string, unknown>) {
 async function refreshRideStats() {
     const [riders, online, completed] = await Promise.all([
         db.collection("riders").where("status", "==", "approved").count().get(),
-        db
-            .collection("riders")
-            .where("status", "==", "approved")
-            .where("online", "==", true)
-            .count()
-            .get(),
+        db.collection("riders").where("status", "==", "approved").get(),
         db.collection("ride_requests").where("status", "==", "completed").count().get(),
     ]);
     await writeRideStats({
         totalRiders: riders.data().count,
-        onlineRiders: online.data().count,
+        // An ON RIDE pilot isn't available for new requests.
+        onlineRiders: online.docs.filter((doc) => isPilotAvailable(doc.data())).length,
         completedRides: completed.data().count,
     });
 }
@@ -443,7 +499,9 @@ export const refreshRideStatsHourly = onSchedule(
 
 /**
  * Confirms an accepted ride for the user once their minute to cancel is up,
- * so the ride goes ahead even if they close the app.
+ * so the ride goes ahead even if they close the app. Pending ride-now requests
+ * are no longer swept away: they stay open until a pilot accepts or the user
+ * cancels them.
  */
 export const autoConfirmAcceptedRides = onSchedule(
     { schedule: "every 1 minutes", timeZone: IST_TIME_ZONE },

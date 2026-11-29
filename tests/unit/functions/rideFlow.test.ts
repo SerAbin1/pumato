@@ -13,6 +13,7 @@ import {
     newRating,
     pilotCancelLog,
     planScheduledRide,
+    planUserConfirmation,
     pushAudience,
     rideJustConfirmed,
     rideRequestBody,

@@ -346,6 +346,18 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['riderConfirmedAt'])
         && request.resource.data.riderConfirmedAt == request.time;
 
+      // Complete a confirmed ride: only the pilot who accepted it, and only
+      // once it's confirmed (the user's window resolved or, for a scheduled
+      // ride, its pilot confirmed). rideReadyToComplete in lib/rides.ts mirrors
+      // the guard; confirmation alone doesn't end the ride.
+      allow update: if isRider()
+        && resource.data.status == 'accepted'
+        && resource.data.riderUid == request.auth.uid
+        && ('userConfirmedAt' in resource.data || 'riderConfirmedAt' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt'])
+        && request.resource.data.status == 'completed'
+        && request.resource.data.completedAt == request.time;
+
       allow read, update, delete: if isAdmin();
     }
 

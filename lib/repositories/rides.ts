@@ -234,6 +234,14 @@ export async function acceptRide(
     });
 }
 
+/** The pilot ends a confirmed ride once they've given it. */
+export async function completeRide(requestId: string): Promise<void> {
+    await updateDoc(doc(db, COLLECTIONS.RIDE_REQUESTS, requestId), {
+        status: "completed",
+        completedAt: serverTimestamp(),
+    });
+}
+
 /** The accepted rider confirms they'll still give a scheduled ride. */
 export async function confirmRide(requestId: string): Promise<void> {
     await updateDoc(doc(db, COLLECTIONS.RIDE_REQUESTS, requestId), {
@@ -439,9 +447,8 @@ export function subscribeAdminRideRequests(
 }
 
 /**
- * The rider's finished rides, live, latest first — the backend completes a
- * ride the moment it's confirmed, so this is how earnings and the ride list
- * keep up without the pilot tapping anything.
+ * The rider's finished rides, live, latest first — this is how earnings and
+ * the ride list keep up as the pilot marks rides complete.
  */
 export function subscribeRiderCompletedRides(
     riderUid: string,

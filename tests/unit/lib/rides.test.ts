@@ -22,6 +22,7 @@ import {
     pricedPickupPlaces,
     rideAcceptedMessage,
     rideFeedbackUrl,
+    rideReadyToComplete,
     userCanCancel,
     placesForCampus,
     riderPhoneForUser,
@@ -745,6 +746,30 @@ describe("userCanCancel", () => {
                 istInstant("2026-10-25", "09:00")
             )
         ).toBe(false);
+    });
+});
+
+describe("rideReadyToComplete", () => {
+    it("lets the pilot finish a ride-now once the user confirmed", () => {
+        expect(
+            rideReadyToComplete({ status: "accepted", userConfirmedAt: { toDate: () => new Date() } })
+        ).toBe(true);
+    });
+
+    it("lets the pilot finish a scheduled ride they confirmed", () => {
+        expect(
+            rideReadyToComplete({
+                status: "accepted",
+                riderConfirmedAt: { toDate: () => new Date() },
+            })
+        ).toBe(true);
+    });
+
+    it("holds the button until the ride is confirmed", () => {
+        expect(rideReadyToComplete({ status: "accepted" })).toBe(false);
+        expect(rideReadyToComplete({ status: "pending" })).toBe(false);
+        expect(rideReadyToComplete({ status: "completed", userConfirmedAt: 1 })).toBe(false);
+        expect(rideReadyToComplete({ status: "cancelled", riderConfirmedAt: 1 })).toBe(false);
     });
 });
 

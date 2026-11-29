@@ -70,6 +70,7 @@ export {
     acceptRide,
     RIDE_TAKEN,
     createRideRequest,
+    completeRide,
     confirmRide,
     widenRideRequest,
     cancelRideRequest,

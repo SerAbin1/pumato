@@ -83,10 +83,10 @@ export const RiderSchema = z.object({
 });
 
 /**
- * pending → accepted → completed, where completing is the backend's job: it
- * marks an accepted ride completed the moment it's confirmed. Rides can also
- * be cancelled by their user (pending freely, accepted only until confirmed)
- * or, when scheduled and never taken, expire.
+ * pending → accepted → completed, where the pilot marks a confirmed ride
+ * complete once they've given it. Rides can also be cancelled by their user
+ * (pending freely, accepted only until confirmed) or, when scheduled and never
+ * taken, expire.
  */
 export const RIDE_REQUEST_STATUSES = [
     "pending",

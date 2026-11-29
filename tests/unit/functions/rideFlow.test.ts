@@ -3,7 +3,6 @@ import {
     affectsAvailability,
     availabilityByCampus,
     completionChanged,
-    confirmationCompletes,
     fareIncrease,
     formatRideTime,
     inAudience,
@@ -14,6 +13,7 @@ import {
     planScheduledRide,
     planUserConfirmation,
     pushAudience,
+    rideJustConfirmed,
     rideRequestBody,
     waitlistByCampus,
 } from "../../../functions/src/ride-flow";
@@ -330,27 +330,27 @@ describe("isRevealablePhone", () => {
     });
 });
 
-describe("confirmationCompletes", () => {
+describe("rideJustConfirmed", () => {
     const accepted = { status: "accepted", riderUid: "rider1" };
 
-    it("completes a ride the user confirmed", () => {
-        expect(confirmationCompletes(accepted, { ...accepted, userConfirmedAt: 1 })).toBe(true);
+    it("notices a ride the user confirmed", () => {
+        expect(rideJustConfirmed(accepted, { ...accepted, userConfirmedAt: 1 })).toBe(true);
     });
 
-    it("completes a scheduled ride its rider confirmed", () => {
-        expect(confirmationCompletes(accepted, { ...accepted, riderConfirmedAt: 1 })).toBe(true);
+    it("notices a scheduled ride its rider confirmed", () => {
+        expect(rideJustConfirmed(accepted, { ...accepted, riderConfirmedAt: 1 })).toBe(true);
     });
 
     it("ignores a confirmation already present before the write", () => {
         const confirmed = { ...accepted, userConfirmedAt: 1 };
-        expect(confirmationCompletes(confirmed, confirmed)).toBe(false);
-        expect(confirmationCompletes(confirmed, { ...confirmed, riderConfirmedAt: 2 })).toBe(true);
+        expect(rideJustConfirmed(confirmed, confirmed)).toBe(false);
+        expect(rideJustConfirmed(confirmed, { ...confirmed, riderConfirmedAt: 2 })).toBe(true);
     });
 
     it("ignores rides that aren't accepted", () => {
-        expect(confirmationCompletes({ status: "pending" }, { status: "pending" })).toBe(false);
-        expect(confirmationCompletes(accepted, accepted)).toBe(false);
-        expect(confirmationCompletes(undefined, accepted)).toBe(false);
+        expect(rideJustConfirmed({ status: "pending" }, { status: "pending" })).toBe(false);
+        expect(rideJustConfirmed(accepted, accepted)).toBe(false);
+        expect(rideJustConfirmed(undefined, accepted)).toBe(false);
     });
 });
 

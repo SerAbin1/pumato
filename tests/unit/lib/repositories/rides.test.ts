@@ -38,6 +38,7 @@ vi.mock("firebase/firestore", () => ({
 const {
     fetchRidesSettings,
     createRideRequest,
+    completeRide,
     confirmRide,
     widenRideRequest,
     cancelRideRequest,
@@ -137,6 +138,14 @@ describe("createRideRequest", () => {
 });
 
 describe("ride updates", () => {
+    it("completes a ride the pilot just finished", async () => {
+        await completeRide("r1");
+        expect(mocks.updateDoc).toHaveBeenCalledWith(
+            { path: "ride_requests/r1" },
+            { status: "completed", completedAt: "SERVER_TS" }
+        );
+    });
+
     it("confirms a scheduled ride for the rider", async () => {
         await confirmRide("r1");
         expect(mocks.updateDoc).toHaveBeenCalledWith(

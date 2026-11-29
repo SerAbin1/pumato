@@ -358,10 +358,22 @@ export const secondsToConfirm = (
 };
 
 /**
+ * Whether the pilot may end a confirmed ride. A ride now is confirmed once the
+ * user's minute-long window resolves; a scheduled ride once its pilot confirms.
+ * The pilot still has to press Complete — confirmation alone doesn't end it.
+ * Mirrors the completion rule in firestore.rules.
+ */
+export const rideReadyToComplete = (ride: {
+    status: RideRequestStatus;
+    userConfirmedAt?: unknown;
+    riderConfirmedAt?: unknown;
+}) => ride.status === "accepted" && (!!ride.userConfirmedAt || !!ride.riderConfirmedAt);
+
+/**
  * Whether the user may still cancel their ride. Freely while it waits for a
  * pilot (until a scheduled ride's time), only inside the minute-long confirm
  * window once a rider has accepted, and never once the ride is confirmed —
- * confirmed rides are completed rides, and the rules refuse those too.
+ * only the pilot completes a confirmed ride, and the rules refuse those too.
  */
 export const userCanCancel = (
     ride: {

@@ -14,7 +14,6 @@ import {
     AUTO_CANCEL_MINUTES,
     availabilityByCampus,
     completionChanged,
-    confirmationCompletes,
     DEFAULT_SCHEDULE,
     fareIncrease,
     formatRideTime,
@@ -25,6 +24,7 @@ import {
     planScheduledRide,
     planUserConfirmation,
     pushAudience,
+    rideJustConfirmed,
     rideRequestBody,
     USER_CONFIRM_MINUTES,
     waitlistByCampus,
@@ -160,18 +160,14 @@ export const onRideRequestUpdated = onDocumentUpdated(
         const rated = newRating(before, after);
         if (rated && event.data) await countRating(event.data.after.ref, rated);
 
-        // A confirmed ride is a completed ride: the user's window resolved (their
-        // tap or the sweep's auto-confirm) or a scheduled rider confirmed. Only
-        // this function writes `completed`; the refire lands on a completed ride
-        // and does nothing. Confirmation is also when the user earns the pilot's
-        // full number — clients can't read the rider doc, so we snapshot it here.
-        if (confirmationCompletes(before, after) && event.data) {
+        // Confirmation is when the user earns the pilot's full number — clients
+        // can't read the rider doc, so we snapshot it here. Completion is the
+        // pilot's job, once they've actually given the ride.
+        if (rideJustConfirmed(before, after) && event.data) {
             const phone = await riderPhoneOf(after.riderUid);
-            await event.data.after.ref.update({
-                status: "completed",
-                completedAt: FieldValue.serverTimestamp(),
-                ...(isRevealablePhone(phone) && { riderPhone: phone }),
-            });
+            if (isRevealablePhone(phone)) {
+                await event.data.after.ref.update({ riderPhone: phone });
+            }
             return;
         }
 

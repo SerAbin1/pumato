@@ -29,6 +29,7 @@ import {
     passengersLabel,
     pickupAccuracyLabel,
     pickupMapsUrl,
+    rideReadyToComplete,
     scheduledTime,
     secondsToConfirm,
     splitRequests,
@@ -46,6 +47,7 @@ import {
 } from "@/lib/riderRides";
 import {
     acceptRide,
+    completeRide,
     confirmRide,
     fetchRiderCompletedRides,
     fetchRidesSettings,
@@ -138,9 +140,8 @@ function useNow(intervalMs = 30_000) {
 
 /**
  * The rider's completed rides: the browser's copy at once, then only the rides
- * completed since it was saved. The backend completes a ride when it's
- * confirmed, so the live listener below is what keeps this current while the
- * dashboard is open.
+ * completed since it was saved. The live listener below keeps earnings and
+ * history current as the pilot marks rides complete.
  */
 const FINISHED_RIDES_WINDOW_MS = 7 * 60 * 60 * 1000;
 
@@ -186,8 +187,8 @@ function useCompletedRides(uid: string) {
         };
     }, [uid, update]);
 
-    // Finished rides arrive the moment their confirmation is stamped; keeping
-    // only the last few means the dashboard pays for its updates, not its history.
+    // Finished rides arrive as the pilot completes them; keeping only the last
+    // few means the dashboard pays for its updates, not its history.
     useEffect(
         () =>
             subscribeRiderCompletedRides(
@@ -384,9 +385,25 @@ function MyRides({
                                     <p className="text-xs text-emerald-300 text-center">
                                         Ride confirmed
                                     </p>
-                                    <a href={`tel:${r.phone}`} className={primaryButton}>
+                                    <a href={`tel:${r.phone}`} className={secondaryButton}>
                                         <Phone size={18} /> Call {r.phone}
                                     </a>
+                                    {rideReadyToComplete(r) && (
+                                        <button
+                                            onClick={() =>
+                                                act(r.id, completeRide, "Couldn't complete the ride.")
+                                            }
+                                            disabled={busy === r.id}
+                                            className={primaryButton}
+                                        >
+                                            {busy === r.id ? (
+                                                <Loader2 size={18} className="animate-spin" />
+                                            ) : (
+                                                <Check size={18} />
+                                            )}
+                                            Complete ride
+                                        </button>
+                                    )}
                                 </>
                             )
                         ) : (
@@ -544,7 +561,7 @@ function RideRequests({
             <>
                 {hasActiveRide && (
                     <p className="text-center text-sm text-orange-300">
-                        You&apos;re already on a ride. It frees up once it&apos;s confirmed.
+                        You&apos;re already on a ride. Complete it to take another.
                     </p>
                 )}
                 {live.map((r) => row(r, hasActiveRide !== false))}
@@ -953,7 +970,7 @@ export default function PilotDashboardPage() {
                         "You'll be notified of every new ride request, and of rides booked ahead.",
                         "The first pilot to accept gets it, along with the user's number.",
                         "For a scheduled ride, confirm when we ask, shortly before it starts.",
-                        "Call the user and give the ride; it completes itself once they confirm.",
+                        "Call the user, give the ride, then mark it complete.",
                     ]}
                 />
             )}

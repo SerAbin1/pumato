@@ -227,21 +227,13 @@ export function isRevealablePhone(value: unknown): value is string {
     return typeof value === "string" && PHONE_PATTERN.test(value);
 }
 
-/** Whether a write should make the public completed-ride count refresh. */
-export function completionChanged(
-    before: Record<string, unknown> | undefined,
-    after: Record<string, unknown> | undefined
-): boolean {
-    return (before?.status === "completed") !== (after?.status === "completed");
-}
-
 /**
- * Whether this write confirmed an accepted ride enough to complete it: the
- * user's minute-long window resolved (their tap or the sweep's auto-confirm),
- * or a scheduled rider confirmed. Both stamps alone mean "confirmed", and the
- * client no longer completes rides by hand — this is the only path.
+ * Whether this write confirmed an accepted ride: the user's minute-long window
+ * resolved (their tap or the sweep's auto-confirm), or a scheduled rider
+ * confirmed. Confirmation reveals the pilot's number but no longer completes
+ * the ride — that's the pilot's Complete button.
  */
-export function confirmationCompletes(
+export function rideJustConfirmed(
     before: Record<string, unknown> | undefined,
     after: Record<string, unknown> | undefined
 ): boolean {
@@ -250,6 +242,14 @@ export function confirmationCompletes(
         (after.userConfirmedAt !== undefined && before?.userConfirmedAt === undefined) ||
         (after.riderConfirmedAt !== undefined && before?.riderConfirmedAt === undefined)
     );
+}
+
+/** Whether a write should make the public completed-ride count refresh. */
+export function completionChanged(
+    before: Record<string, unknown> | undefined,
+    after: Record<string, unknown> | undefined
+): boolean {
+    return (before?.status === "completed") !== (after?.status === "completed");
 }
 
 /** Waitlist sign-ups per campus, leaving out campuses nobody has joined. */

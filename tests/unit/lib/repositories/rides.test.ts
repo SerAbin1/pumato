@@ -44,6 +44,7 @@ const {
     cancelRideRequest,
     rateRide,
     setRiderGender,
+    setRiderOnline,
     subscribeRider,
     setRiderCampus,
     subscribePendingRides,
@@ -212,6 +213,16 @@ describe("setRiderGender", () => {
         expect(mocks.updateDoc).toHaveBeenCalledWith(
             { path: "riders/rider1" },
             { gender: "female", updatedAt: "SERVER_TS" }
+        );
+    });
+});
+
+describe("setRiderOnline", () => {
+    it("only toggles presence; no activity timestamp is written", async () => {
+        await setRiderOnline("rider1", false);
+        expect(mocks.updateDoc).toHaveBeenCalledWith(
+            { path: "riders/rider1" },
+            { online: false, updatedAt: "SERVER_TS" }
         );
     });
 });

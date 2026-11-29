@@ -156,6 +156,7 @@ service cloud.firestore {
     // revoke go through the manageUsers function, which also sets the claim.
     function isValidRider(uid) {
       let d = request.resource.data;
+      // lastActiveAt is a legacy field; keep it allowed so existing rider docs can still be edited.
       return d.keys().hasOnly(['uid', 'email', 'name', 'phone', 'vehicleNumber', 'collegeId', 'campusId', 'gender', 'status', 'online', 'ratingSum', 'ratingCount', 'createdAt', 'updatedAt', 'lastActiveAt'])
         && d.get('online', false) == false
         // Ratings are the function's to keep; a re-application carries them over untouched.
@@ -201,10 +202,13 @@ service cloud.firestore {
         && resource.data.status in ['pending', 'rejected']
         && isValidRider(uid)
         && request.resource.data.createdAt == resource.data.createdAt;
-      // An approved rider manages their own presence: online / offline toggles
-      // and the activity heartbeat. Only the owner of an approved rider doc.
+      // An approved rider goes online / offline from their dashboard; that is
+      // the only change they can make to their own rider doc.
       allow update: if request.auth != null && request.auth.uid == uid
-        && resource.data.status == 'approved';
+        && resource.data.status == 'approved'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['online', 'updatedAt'])
+        && request.resource.data.online is bool
+        && request.resource.data.updatedAt == request.time;
     }
 
     // Ride requests: signed-in users book and follow their own rides. Riders see

@@ -313,8 +313,6 @@ describe("pilot cancellation reasons", () => {
         expect(isPilotCancelReason(undefined)).toBe(false);
     });
 
-    });
-
     it("writes a log line for admin telegram", () => {
         expect(
             pilotCancelLog({

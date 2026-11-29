@@ -243,6 +243,33 @@ export const isUnclaimed = (ride: MyRide, now: Date) =>
 export const rideStatus = (ride: MyRide & Parameters<typeof scheduledRideStatus>[0], now: Date) =>
     isUnclaimed(ride, now) ? "No pilot found" : scheduledRideStatus(ride);
 
+/**
+ * Rides that went from waiting to accepted between two snapshots of the user's
+ * rides. The first snapshot announces nothing: on a reload the status is simply
+ * already there.
+ */
+export const newlyAcceptedRides = <T extends { id: string; status: RideRequestStatus }>(
+    before: T[] | null,
+    after: T[]
+): T[] => {
+    if (!before) return [];
+    const previous = new Map(before.map((ride) => [ride.id, ride.status] as const));
+    return after.filter(
+        (ride) => previous.get(ride.id) === "pending" && ride.status === "accepted"
+    );
+};
+
+/** The in-app notice when a pilot takes a ride, using only fields the user may see. */
+export const rideAcceptedMessage = (ride: {
+    riderName?: string;
+    pickupName?: string;
+    dropName?: string;
+}) => {
+    const route =
+        ride.pickupName && ride.dropName ? ` · ${ride.pickupName} → ${ride.dropName}` : "";
+    return `Pilot found: ${ride.riderName ?? "A pilot"} accepted your ride${route}.`;
+};
+
 /** Still waiting for, or with, a rider. */
 export const isOpenRide = (ride: MyRide, now: Date) =>
     (ride.status === "pending" || ride.status === "accepted") && !isUnclaimed(ride, now);

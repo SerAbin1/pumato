@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent, ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -27,6 +27,7 @@ import {
 import type { User } from "firebase/auth";
 import { useUserAuth } from "@/app/context/UserAuthContext";
 import { useCart } from "@/app/context/CartContext";
+import { useFcmToken } from "@/app/hooks/useFcmToken";
 import { DEFAULT_CAMPUS_CONFIG } from "@/lib/constants";
 import {
     cancelRideRequest,
@@ -58,10 +59,12 @@ import {
     isInUni,
     isPilotClaim,
     isWaitlistedCampus,
+    newlyAcceptedRides,
     passengersLabel,
     pickupAccuracyLabel,
     pricedDropPlaces,
     pricedPickupPlaces,
+    rideAcceptedMessage,
     rideFeedbackUrl,
     rideFare,
     rideStatus,
@@ -122,16 +125,30 @@ function useNow(intervalMs = 60_000) {
 /** The signed-in user's rides, live; null until the first snapshot loads. */
 function useMyRides(uid: string | undefined) {
     const [rides, setRides] = useState<RideRequest[] | null>(null);
+    const seen = useRef<RideRequest[] | null>(null);
     useEffect(() => {
         if (!uid) {
+            seen.current = null;
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setRides([]);
             return;
         }
-        return subscribeMyRides(uid, setRides, (error) => {
-            console.error("Failed to load rides:", error);
-            toast.error("Couldn't load your rides. Please refresh.");
-        });
+        return subscribeMyRides(
+            uid,
+            (next) => {
+                // A pilot taking the ride is announced while this page is open;
+                // the cloud function pushes the same news to a closed tab.
+                for (const ride of newlyAcceptedRides(seen.current, next)) {
+                    toast(rideAcceptedMessage(ride), { icon: "🛵" });
+                }
+                seen.current = next;
+                setRides(next);
+            },
+            (error) => {
+                console.error("Failed to load rides:", error);
+                toast.error("Couldn't load your rides. Please refresh.");
+            }
+        );
     }, [uid]);
     return rides;
 }
@@ -831,6 +848,10 @@ export default function RidesPage() {
         [rides, now]
     );
     const hasActiveRide = activeRides.length > 0;
+
+    // Only ask for push permission once there's a ride to hear about, so a
+    // pilot accepting it still reaches the user after they leave this page.
+    useFcmToken(user && hasActiveRide ? user : null);
 
     // Pilots belong on their dashboard, not the booking form.
     useEffect(() => {

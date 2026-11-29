@@ -14,11 +14,13 @@ import {
     isInUni,
     isWaitlistedCampus,
     maskPhone,
+    newlyAcceptedRides,
     occupiesRider,
     pickupAccuracyLabel,
     pickupMapsUrl,
     pricedDropPlaces,
     pricedPickupPlaces,
+    rideAcceptedMessage,
     rideFeedbackUrl,
     userCanCancel,
     placesForCampus,
@@ -435,6 +437,55 @@ describe("a user's rides", () => {
     it("counts a ride just booked, before the server stamps its time, as current", () => {
         const { current } = splitMyRides([{ id: "new", status: "pending", createdAt: null }], now);
         expect(current.map((r) => r.id)).toEqual(["new"]);
+    });
+});
+
+describe("acceptance notices", () => {
+    const ride = (
+        id: string,
+        status: RideRequestStatus,
+        extra: { riderName?: string; pickupName?: string; dropName?: string } = {}
+    ) => ({ id, status, ...extra });
+
+    it("only announces rides that were pending in the previous snapshot", () => {
+        const accepted = ride("r1", "accepted", { riderName: "Ravi" });
+        expect(newlyAcceptedRides([ride("r1", "pending")], [accepted])).toEqual([accepted]);
+        expect(newlyAcceptedRides(null, [accepted])).toEqual([]);
+        expect(newlyAcceptedRides([], [accepted])).toEqual([]);
+        expect(newlyAcceptedRides([accepted], [accepted])).toEqual([]);
+    });
+
+    it("ignores every other status change", () => {
+        expect(newlyAcceptedRides([ride("r1", "pending")], [ride("r1", "cancelled")])).toEqual([]);
+        expect(newlyAcceptedRides([ride("r1", "pending")], [ride("r1", "expired")])).toEqual([]);
+        expect(newlyAcceptedRides([ride("r1", "accepted")], [ride("r1", "completed")])).toEqual([]);
+    });
+
+    it("announces each newly taken ride in the order of the new snapshot", () => {
+        const before = [ride("a", "pending"), ride("b", "pending"), ride("c", "pending")];
+        const after = [ride("c", "accepted"), ride("a", "accepted"), ride("b", "pending")];
+        expect(newlyAcceptedRides(before, after).map((r) => r.id)).toEqual(["c", "a"]);
+    });
+
+    it("names the pilot and the route in the notice", () => {
+        expect(
+            rideAcceptedMessage(
+                ride("r1", "accepted", {
+                    riderName: "Ravi",
+                    pickupName: "Gate 1",
+                    dropName: "Library",
+                })
+            )
+        ).toBe("Pilot found: Ravi accepted your ride · Gate 1 → Library.");
+    });
+
+    it("reads well when the pilot's name or route is missing", () => {
+        expect(rideAcceptedMessage(ride("r1", "accepted"))).toBe(
+            "Pilot found: A pilot accepted your ride."
+        );
+        expect(rideAcceptedMessage(ride("r1", "accepted", { riderName: "Ravi" }))).toBe(
+            "Pilot found: Ravi accepted your ride."
+        );
     });
 });
 

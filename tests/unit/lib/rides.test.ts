@@ -17,6 +17,8 @@ import {
     occupiesRider,
     pickupAccuracyLabel,
     pickupMapsUrl,
+    pricedDropPlaces,
+    pricedPickupPlaces,
     rideFeedbackUrl,
     userCanCancel,
     placesForCampus,
@@ -189,6 +191,63 @@ describe("dropPlaces", () => {
 
     it("offers all of the campus's places before a pickup is picked", () => {
         expect(ids("")).toEqual(["sj", "gate1", "pu", "station"]);
+    });
+});
+
+describe("selecting priced rides", () => {
+    const places = [
+        { id: "sj", name: "SJ", active: true, campusId: "PU" },
+        { id: "gate1", name: "Gate 1", active: true, campusId: "PU" },
+        { id: "lib", name: "Library", active: true, campusId: "PU" },
+        { id: "ptu-gate", name: "PTU Gate", active: true, campusId: "PTU" },
+        { id: "hidden", name: "Hidden", active: false, campusId: "PU" },
+        { id: "pu", name: "PU", active: true },
+        { id: "station", name: "Railway Station", active: true },
+    ];
+    // Only SJ ↔ Gate 1 and PU ↔ Station have a fare; Library has no priced route.
+    const fares = {
+        [routeKey("sj", "gate1")]: 20,
+        [routeKey("pu", "station")]: 30,
+    };
+    const pickupIds = (campus: string | null) =>
+        pricedPickupPlaces(places, fares, campus).map((p) => p.id);
+    const dropIds = (campus: string | null, pickupId: string) =>
+        pricedDropPlaces(places, fares, campus, pickupId).map((p) => p.id);
+
+    it("offers as pickups only places that start a priced route", () => {
+        expect(pickupIds("PU")).toEqual(["sj", "gate1", "pu", "station"]);
+        expect(pickupIds("PTU")).toEqual(["pu", "station"]);
+        expect(pickupIds(null)).toEqual(["pu", "station"]);
+    });
+
+    it("offers as drops only places with a priced route from the pickup", () => {
+        expect(dropIds("PU", "sj")).toEqual(["gate1"]);
+        expect(dropIds("PU", "gate1")).toEqual(["sj"]);
+        expect(dropIds("PU", "pu")).toEqual(["station"]);
+    });
+
+    it("offers every priced place as a drop before a pickup is picked", () => {
+        expect(dropIds("PU", "")).toEqual(["sj", "gate1", "pu", "station"]);
+    });
+
+    it("ignores hidden places and fares across campus groups", () => {
+        const extra = {
+            ...fares,
+            [routeKey("sj", "hidden")]: 40,
+            [routeKey("sj", "pu")]: 50,
+        };
+        expect(pricedPickupPlaces(places, extra, "PU").map((p) => p.id)).toEqual([
+            "sj",
+            "gate1",
+            "pu",
+            "station",
+        ]);
+        expect(pricedDropPlaces(places, extra, "PU", "sj").map((p) => p.id)).toEqual(["gate1"]);
+    });
+
+    it("offers nothing when no route has a fare", () => {
+        expect(pricedPickupPlaces(places, {}, "PU")).toEqual([]);
+        expect(pricedDropPlaces(places, {}, "PU", "sj")).toEqual([]);
     });
 });
 

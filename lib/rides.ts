@@ -88,6 +88,36 @@ export const rideFare = (
     return passengers === 2 ? base + PASSENGER_SURCHARGE : base;
 };
 
+/** Places that start at least one route with a fare; only these can be picked up from. */
+export const pricedPickupPlaces = (
+    places: RidePlace[],
+    fares: RideFares,
+    campus: string | null | undefined
+) => {
+    const options = placesForCampus(places, campus);
+    return options.filter((pickup) =>
+        options.some(
+            (drop) =>
+                drop.id !== pickup.id &&
+                sameGroup(drop, pickup) &&
+                routeFare(fares, pickup.id, drop.id) !== null
+        )
+    );
+};
+
+/** Drops with a set fare from `pickupId`; before one is picked, every priced place. */
+export const pricedDropPlaces = (
+    places: RidePlace[],
+    fares: RideFares,
+    campus: string | null | undefined,
+    pickupId: string
+) =>
+    pickupId
+        ? dropPlaces(places, campus, pickupId).filter(
+              (p) => routeFare(fares, pickupId, p.id) !== null
+          )
+        : pricedPickupPlaces(places, fares, campus);
+
 /** Whether a place sits inside a university campus (rather than on no campus). */
 export const isInUni = (place: RidePlace | null | undefined) => !!place?.campusId;
 

@@ -48,7 +48,6 @@ import { MAX_PASSENGERS, MAX_RATING, PHONE_PATTERN } from "@/lib/schemas/rides";
 import {
     activePlaces,
     bookableDates,
-    dropPlaces,
     AUTO_CANCEL_MINUTES,
     DEFAULT_RIDE_SCHEDULE,
     FARE_OFFER_STEPS,
@@ -61,7 +60,8 @@ import {
     isWaitlistedCampus,
     passengersLabel,
     pickupAccuracyLabel,
-    placesForCampus,
+    pricedDropPlaces,
+    pricedPickupPlaces,
     rideFeedbackUrl,
     rideFare,
     rideStatus,
@@ -897,14 +897,15 @@ export default function RidesPage() {
         setAvailability(null);
         return subscribeRideAvailability(campus, setAvailability);
     }, [campus]);
+    // Only routes with a fare the admin set can be booked, so only their places are selectable.
     const places = useMemo(
-        () => allPlaces && placesForCampus(allPlaces, campus),
-        [allPlaces, campus]
+        () => allPlaces && pricedPickupPlaces(allPlaces, fares, campus),
+        [allPlaces, fares, campus]
     );
     const byId = useMemo(() => new Map(places?.map((p) => [p.id, p])), [places]);
     const drops = useMemo(
-        () => (allPlaces ? dropPlaces(allPlaces, campus, pickupId) : []),
-        [allPlaces, campus, pickupId]
+        () => (allPlaces ? pricedDropPlaces(allPlaces, fares, campus, pickupId) : []),
+        [allPlaces, fares, campus, pickupId]
     );
     const pickup = byId.get(pickupId);
     const drop = byId.get(dropId);
@@ -932,6 +933,8 @@ export default function RidesPage() {
         !!pickup &&
         !!drop &&
         pickupId !== dropId &&
+        // A ride without a set fare can't be booked; it only shows if fares changed mid-visit.
+        fare !== null &&
         !!name.trim() &&
         PHONE_PATTERN.test(phone) &&
         (!scheduling || !!scheduledFor) &&
@@ -1046,7 +1049,7 @@ export default function RidesPage() {
                 <WaitlistCard campus={campus} stats={stats} user={user} />
             </div>
         );
-    } else if (allPlaces.length < 2) {
+    } else if (places.length < 2) {
         content = (
             <p className="text-center text-gray-400 bg-white/5 border border-white/10 rounded-3xl p-8">
                 Rides aren&apos;t available yet. Check back soon!
@@ -1074,7 +1077,9 @@ export default function RidesPage() {
                                 // The drop list follows the pickup, so the drop may be gone.
                                 if (
                                     allPlaces &&
-                                    !dropPlaces(allPlaces, campus, id).some((p) => p.id === dropId)
+                                    !pricedDropPlaces(allPlaces, fares, campus, id).some(
+                                        (p) => p.id === dropId
+                                    )
                                 ) {
                                     setDropId("");
                                 }
@@ -1163,7 +1168,7 @@ export default function RidesPage() {
                         <p className="flex items-center justify-between bg-black/30 rounded-xl px-4 py-3 text-sm">
                             <span className="text-gray-400">Fare</span>
                             {fare === null ? (
-                                <span className="text-gray-400">Confirmed by pilot</span>
+                                <span className="text-gray-400">No fare set for this route</span>
                             ) : (
                                 <span className="font-black text-white">{formatFare(fare)}</span>
                             )}

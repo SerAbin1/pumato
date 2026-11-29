@@ -178,15 +178,6 @@ export function newRating(
     return { riderUid: after.riderUid, rating: after.rating };
 }
 
-// A ride now nobody accepts within this long is dropped.
-export const AUTO_CANCEL_MINUTES = 7;
-
-/** Whether a ride now has waited past the auto-cancel window. */
-export function isStaleRideNow(createdAt: Date | undefined, now: Date): boolean {
-    if (!createdAt) return false;
-    return now.getTime() - createdAt.getTime() >= AUTO_CANCEL_MINUTES * MINUTE_MS;
-}
-
 // The user's window to cancel after a rider accepts; then it confirms itself.
 export const USER_CONFIRM_MINUTES = 1;
 

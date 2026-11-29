@@ -11,7 +11,6 @@ import { getFcmTokensByUids } from "./fcm-tokens";
 import { DAY_MS, IST_TIME_ZONE } from "./ist";
 import {
     affectsAvailability,
-    AUTO_CANCEL_MINUTES,
     availabilityByCampus,
     completionChanged,
     DEFAULT_SCHEDULE,
@@ -19,7 +18,6 @@ import {
     formatRideTime,
     inAudience,
     isRevealablePhone,
-    isStaleRideNow,
     newRating,
     planScheduledRide,
     planUserConfirmation,
@@ -42,7 +40,7 @@ interface Push {
     title: string;
     body: string;
     tag: string;
-    // Seconds; a ride-now request nobody sees within a few minutes is stale.
+    // Seconds; how long FCM keeps the push relevant before dropping it.
     ttl: number;
     targetUrl?: string;
 }
@@ -440,52 +438,6 @@ export const refreshRideStatsHourly = onSchedule(
     { schedule: "every 60 minutes", timeZone: IST_TIME_ZONE },
     async () => {
         await Promise.all([refreshRideStats(), refreshWaitlistStats()]);
-    }
-);
-
-/**
- * Drops a ride now nobody accepted within AUTO_CANCEL_MINUTES and tells the
- * user, so a stale request doesn't sit on every rider's dashboard.
- */
-export const cancelStaleRideNows = onSchedule(
-    { schedule: "every 1 minutes", timeZone: IST_TIME_ZONE },
-    async () => {
-        const now = new Date();
-        const cutoff = Timestamp.fromMillis(now.getTime() - AUTO_CANCEL_MINUTES * 60_000);
-        const snap = await db
-            .collection("ride_requests")
-            .where("status", "==", "pending")
-            .where("createdAt", "<=", cutoff)
-            .get();
-
-        await Promise.allSettled(
-            snap.docs.map(async (doc) => {
-                // Re-read in a transaction: a rider may have accepted it since the query.
-                const expired = await db.runTransaction(async (tx) => {
-                    const fresh = await tx.get(doc.ref);
-                    if (fresh.get("status") !== "pending" || fresh.get("scheduledFor")) {
-                        return false;
-                    }
-                    if (!isStaleRideNow(toDate(fresh.get("createdAt")), now)) return false;
-                    tx.update(doc.ref, {
-                        status: "expired",
-                        expiredAt: Timestamp.fromDate(now),
-                    });
-                    return true;
-                });
-                if (!expired) return;
-
-                const userId = doc.get("userId");
-                if (!userId) return;
-                await pushUids([userId], {
-                    title: "No pilot found",
-                    body: `${rideRequestBody(rideOf(doc.data()))} · Nobody took it in ${AUTO_CANCEL_MINUTES} minutes. Try again or offer a higher fare.`,
-                    tag: "ride-expired",
-                    ttl: AUTO_CANCEL_MINUTES * 60,
-                    targetUrl: USER_URL,
-                });
-            })
-        );
     }
 );
 

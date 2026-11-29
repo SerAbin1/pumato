@@ -33,8 +33,6 @@ import {
     scheduledTime,
     secondsToConfirm,
     splitRequests,
-    secondsToCancel,
-    AUTO_CANCEL_MINUTES,
 } from "@/lib/rides";
 import {
     addSyncedRides,
@@ -74,7 +72,7 @@ import type {
 import { isIOS, unblockSteps, homeScreenSteps } from "@/lib/notificationHelp";
 import AuthCard from "../rides/components/AuthCard";
 import RidesShell, { mainColumn, sideColumn, Steps } from "../rides/components/RidesShell";
-import { AutoCancelTimer } from "../rides/components/AutoCancelTimer";
+import { CountdownTimer } from "../rides/components/CountdownTimer";
 import { cardClass, primaryButton, secondaryButton } from "../rides/styles";
 
 const NOT_A_PILOT: Record<string, { title: string; body: string; cta: string }> = {
@@ -369,7 +367,7 @@ function MyRides({
                             awaitingCustomerConfirm ? (
                                 <div className="space-y-2">
                                     <div className="flex justify-center">
-                                        <AutoCancelTimer
+                                        <CountdownTimer
                                             secondsLeft={secondsLeft}
                                             totalSeconds={60}
                                             size={72}
@@ -516,14 +514,6 @@ function RideRequests({
     const row = (r: RideRequest, blocked: boolean) => (
         <div key={r.id} className={rowClass}>
             <RideSummary ride={r} detail={scheduledTime(r) ? null : formatRequested(r)} />
-            <div className="flex justify-center">
-                {/* Ride-now requests auto-cancel 7 minutes after they're requested. */}
-                <AutoCancelTimer
-                    secondsLeft={secondsToCancel(r, now)}
-                    totalSeconds={AUTO_CANCEL_MINUTES * 60}
-                    size={72}
-                />
-            </div>
             <button
                 onClick={() => accept(r)}
                 disabled={accepting !== null || blocked}

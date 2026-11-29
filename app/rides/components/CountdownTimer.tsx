@@ -1,13 +1,12 @@
 "use client";
 
 /**
- * Radial countdown ring. `totalSeconds` is the full window (60 for the
- * customer's cancel/confirm window, 7 * 60 for auto-cancel). When `secondsLeft`
- * is null the window has expired / doesn't apply, so nothing is rendered.
+ * Radial countdown ring for the customer's cancel/confirm window. When
+ * `secondsLeft` is null the window has closed, so nothing is rendered.
  */
-export function AutoCancelTimer({
+export function CountdownTimer({
     secondsLeft,
-    totalSeconds = 7 * 60,
+    totalSeconds = 60,
     className = "",
     size = 80,
 }: {

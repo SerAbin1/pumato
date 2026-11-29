@@ -7,7 +7,6 @@ import {
     formatRideTime,
     inAudience,
     isRevealablePhone,
-    isStaleRideNow,
     maskPhone,
     newRating,
     planScheduledRide,
@@ -240,22 +239,6 @@ describe("newRating", () => {
 
     it("ignores a rating on a ride with no rider", () => {
         expect(newRating({ status: "completed" }, { status: "completed", rating: 5 })).toBeNull();
-    });
-});
-
-describe("isStaleRideNow", () => {
-    const bookedAt = at("16:00");
-
-    it("leaves a ride alone for its first 7 minutes", () => {
-        expect(isStaleRideNow(bookedAt, at("16:06"))).toBe(false);
-    });
-
-    it("cancels a ride now nobody took after 7 minutes", () => {
-        expect(isStaleRideNow(bookedAt, at("16:07"))).toBe(true);
-    });
-
-    it("never cancels a ride with no booking time", () => {
-        expect(isStaleRideNow(undefined, at("17:00"))).toBe(false);
     });
 });
 

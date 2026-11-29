@@ -4,7 +4,6 @@ import {
     bookableDates,
     dropPlaces,
     DEFAULT_RIDE_SCHEDULE,
-    formatCountdown,
     formatDateOption,
     formatRideTime,
     isDueSoon,
@@ -29,8 +28,6 @@ import {
     rideStatus,
     routesForCampus,
     scheduledTime,
-    secondsToAutoCancel,
-    secondsToCancel,
     secondsToConfirm,
     splitRequests,
     riderRef,
@@ -389,24 +386,21 @@ describe("a user's rides", () => {
         createdAt: at(bookedOn, bookedAt),
     });
 
-    it("says nobody took a ride now still waiting from an earlier day", () => {
-        expect(rideStatus(rideNow("pending", "2026-10-23"), now)).toBe("No pilot found");
-        expect(rideStatus(rideNow("pending"), now)).toBe("Waiting for a pilot");
+    it("keeps a ride now waiting from an earlier day open", () => {
+        expect(rideStatus(rideNow("pending", "2026-10-23"))).toBe("Waiting for a pilot");
+        expect(rideStatus(rideNow("pending"))).toBe("Waiting for a pilot");
     });
 
     it("leaves accepted and scheduled rides as they stand", () => {
-        expect(rideStatus({ ...rideNow("accepted", "2026-10-23"), riderName: "Ravi" }, now)).toBe(
+        expect(rideStatus({ ...rideNow("accepted", "2026-10-23"), riderName: "Ravi" })).toBe(
             "Accepted by Ravi"
         );
         expect(
-            rideStatus(
-                {
-                    status: "pending",
-                    createdAt: at("2026-10-23", "10:00"),
-                    scheduledFor: at("2026-10-25", "09:00"),
-                },
-                now
-            )
+            rideStatus({
+                status: "pending",
+                createdAt: at("2026-10-23", "10:00"),
+                scheduledFor: at("2026-10-25", "09:00"),
+            })
         ).toBe("Waiting for a pilot");
     });
 
@@ -420,7 +414,7 @@ describe("a user's rides", () => {
             scheduledFor: at("2026-10-25", "09:00"),
         };
         const done = { id: "done", ...rideNow("completed", "2026-10-24", "08:00") };
-        const unclaimed = { id: "unclaimed", ...rideNow("pending", "2026-10-23", "18:00") };
+        const oldRequest = { id: "oldRequest", ...rideNow("pending", "2026-10-23", "18:00") };
         const lastWeek = {
             id: "lastWeek",
             status: "cancelled" as const,
@@ -429,11 +423,11 @@ describe("a user's rides", () => {
         };
 
         const { current, past } = splitMyRides(
-            [waiting, riding, tomorrow, done, unclaimed, lastWeek],
+            [waiting, riding, tomorrow, done, oldRequest, lastWeek],
             now
         );
-        expect(current.map((r) => r.id)).toEqual(["tomorrow", "waiting", "riding"]);
-        expect(past.map((r) => r.id)).toEqual(["done", "unclaimed", "lastWeek"]);
+        expect(current.map((r) => r.id)).toEqual(["tomorrow", "waiting", "riding", "oldRequest"]);
+        expect(past.map((r) => r.id)).toEqual(["done", "lastWeek"]);
     });
 
     it("counts a ride just booked, before the server stamps its time, as current", () => {
@@ -610,62 +604,6 @@ describe("secondsToConfirm", () => {
     });
 });
 
-describe("secondsToCancel", () => {
-    const bookedAt = { toDate: () => istInstant("2026-10-24", "22:10") };
-
-    it("counts down the auto-cancel window after a ride is requested", () => {
-        expect(
-            secondsToCancel(
-                { status: "pending", createdAt: bookedAt },
-                istInstant("2026-10-24", "22:10")
-            )
-        ).toBe(420);
-        expect(
-            secondsToCancel(
-                { status: "pending", createdAt: bookedAt },
-                new Date(istInstant("2026-10-24", "22:16").getTime() + 30_000)
-            )
-        ).toBe(30);
-    });
-
-    it("stops once the ride is taken, cancelled or scheduled", () => {
-        expect(
-            secondsToCancel(
-                { status: "accepted", createdAt: bookedAt },
-                istInstant("2026-10-24", "22:10")
-            )
-        ).toBeNull();
-        expect(
-            secondsToCancel(
-                { status: "cancelled", createdAt: bookedAt },
-                istInstant("2026-10-24", "22:10")
-            )
-        ).toBeNull();
-        expect(
-            secondsToCancel(
-                {
-                    status: "pending",
-                    createdAt: bookedAt,
-                    scheduledFor: { toDate: () => istInstant("2026-10-25", "09:00") },
-                },
-                istInstant("2026-10-24", "22:10")
-            )
-        ).toBeNull();
-    });
-
-    it("returns null before a booking time is stamped or once the window has passed", () => {
-        expect(
-            secondsToCancel({ status: "pending" }, istInstant("2026-10-24", "22:10"))
-        ).toBeNull();
-        expect(
-            secondsToCancel(
-                { status: "pending", createdAt: bookedAt },
-                istInstant("2026-10-24", "22:18")
-            )
-        ).toBeNull();
-    });
-});
-
 describe("userCanCancel", () => {
     const bookedAt = { toDate: () => istInstant("2026-10-24", "22:10") };
     const acceptedAt = { toDate: () => istInstant("2026-10-24", "22:12") };
@@ -726,13 +664,13 @@ describe("userCanCancel", () => {
         }
     });
 
-    it("leaves a pending ride now nobody took (it shows as No pilot found)", () => {
+    it("lets the user cancel a ride now whenever it's still pending", () => {
         expect(
             userCanCancel(
                 { status: "pending", createdAt: bookedAt },
                 istInstant("2026-10-25", "22:14")
             )
-        ).toBe(false);
+        ).toBe(true);
     });
 
     it("keeps a scheduled ride's cancellation open until its time", () => {
@@ -799,33 +737,5 @@ describe("rideFeedbackUrl", () => {
     it("escapes a route whose name needs encoding", () => {
         const url = new URL(rideFeedbackUrl("report", { ...ride, dropName: "Library & Café" }));
         expect(url.searchParams.get("body")).toContain("Library & Café");
-    });
-});
-
-describe("secondsToAutoCancel", () => {
-    it("counts down from when the ride was requested", () => {
-        const bookedAt = new Date(istInstant("2026-10-24", "22:10").getTime());
-        expect(secondsToAutoCancel(bookedAt, istInstant("2026-10-24", "22:10"))).toBe(420);
-        expect(
-            secondsToAutoCancel(bookedAt, new Date(bookedAt.getTime() + 6 * 60_000 + 30_000))
-        ).toBe(30);
-    });
-
-    it("returns null before the ride is requested or once the window has passed", () => {
-        expect(secondsToAutoCancel(null, istInstant("2026-10-24", "22:10"))).toBeNull();
-        expect(
-            secondsToAutoCancel(
-                new Date(istInstant("2026-10-24", "22:10").getTime()),
-                istInstant("2026-10-24", "22:18")
-            )
-        ).toBeNull();
-    });
-});
-
-describe("formatCountdown", () => {
-    it("reads m:ss for a window under an hour", () => {
-        expect(formatCountdown(420)).toBe("7:00");
-        expect(formatCountdown(30)).toBe("0:30");
-        expect(formatCountdown(5)).toBe("0:05");
     });
 });

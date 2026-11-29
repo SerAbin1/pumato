@@ -49,7 +49,7 @@ import { MAX_PASSENGERS, MAX_RATING, PHONE_PATTERN } from "@/lib/schemas/rides";
 import {
     activePlaces,
     bookableDates,
-    AUTO_CANCEL_MINUTES,
+    dropPlaces,
     DEFAULT_RIDE_SCHEDULE,
     FARE_OFFER_STEPS,
     formatDateOption,
@@ -73,7 +73,6 @@ import {
     scheduleProblem,
     scheduledTime,
     secondsToConfirm,
-    secondsToCancel,
     splitMyRides,
     userCanCancel,
 } from "@/lib/rides";
@@ -82,7 +81,6 @@ import CustomSelect from "@/app/components/CustomSelect";
 import ConfirmModal from "@/app/components/ConfirmModal";
 import { inputClass, labelClass, primaryButton, secondaryButton } from "./styles";
 import AuthCard from "./components/AuthCard";
-import { AutoCancelTimer } from "./components/AutoCancelTimer";
 import RidesShell, { mainColumn, sideColumn, Steps } from "./components/RidesShell";
 import type {
     PickupLocation,
@@ -660,12 +658,11 @@ function MyRideCard({
     onCancel?: (ride: RideRequest) => void;
 }) {
     const at = scheduledTime(ride);
-    const open = isOpenRide(ride, now);
+    const open = isOpenRide(ride);
     // Cancel freely while it waits; once a pilot is accepted, only until the
     // ride confirms — then it's final.
     const cancellable = userCanCancel(ride, now);
     const awaiting = ride.status === "accepted" && secondsToConfirm(ride, now) !== null;
-    const secondsLeft = secondsToCancel(ride, now);
     return (
         <div className={rideCard}>
             <div className={`space-y-0.5 text-sm ${open ? "" : "opacity-60"}`}>
@@ -674,21 +671,12 @@ function MyRideCard({
                     {at ? formatRideTime(at) : `Requested ${formatRideTime(rideTime(ride, now))}`}
                 </p>
                 <p className={open ? "text-orange-300" : "text-gray-500"}>
-                    {rideStatus(ride, now)}
+                    {rideStatus(ride)}
                     {open && ride.riderPreference === "female" && ride.status === "pending" && (
                         <> · female pilots only</>
                     )}
                 </p>
             </div>
-            {open && ride.status === "pending" && !at && secondsLeft !== null && (
-                <div className="flex justify-center">
-                    <AutoCancelTimer
-                        secondsLeft={secondsLeft}
-                        totalSeconds={AUTO_CANCEL_MINUTES * 60}
-                        size={72}
-                    />
-                </div>
-            )}
             {open && ride.status === "pending" && (
                 <FareOffers requestId={ride.id} fare={ride.fare} />
             )}

@@ -12,6 +12,7 @@ import {
     Clock,
     Crosshair,
     GraduationCap,
+    History as HistoryIcon,
     Hourglass,
     Loader2,
     MapPin,
@@ -853,7 +854,7 @@ export default function RidesPage() {
     // One live subscription for the user's rides, shared by the active-ride band
     // and the history section.
     const rides = useMyRides(user?.uid);
-    const { current: activeRides, past } = useMemo(
+    const { current: activeRides } = useMemo(
         () => (rides ? splitMyRides(rides, now) : { current: [], past: [] }),
         [rides, now]
     );
@@ -1278,7 +1279,12 @@ export default function RidesPage() {
                 }
             />
 
-            <RideList rides={past} now={now} heading="Ride history" />
+            <Link
+                href="/rides/history"
+                className={`${sideColumn} w-full flex items-center justify-center gap-2 bg-white/10 hover:bg-white/15 text-white font-bold py-3 rounded-xl transition-all`}
+            >
+                <HistoryIcon size={18} /> View history
+            </Link>
 
             <ConfirmModal
                 isOpen={noFemalePilot}

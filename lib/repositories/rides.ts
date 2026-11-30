@@ -475,18 +475,20 @@ export function subscribeRiderRides(
     );
 }
 
-/** Every ride the signed-in user booked, ride now or scheduled, latest booked first. */
+/** Every ride the signed-in user booked, ride now or scheduled, latest booked first.
+ * `max` caps the page size; history pages ask for more than the booking page. */
 export function subscribeMyRides(
     userId: string,
     onChange: RidesListener,
-    onError: (error: Error) => void
+    onError: (error: Error) => void,
+    max = 30
 ): Unsubscribe {
     return listen(
         query(
             rideRequests(),
             where("userId", "==", userId),
             orderBy("createdAt", "desc"),
-            limit(30)
+            limit(max)
         ),
         onChange,
         onError

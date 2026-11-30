@@ -27,6 +27,7 @@ import {
     formatFare,
     formatRideTime,
     isOnRide,
+    maskPhone,
     occupiesRider,
     passengersLabel,
     pickupAccuracyLabel,
@@ -282,12 +283,10 @@ function FinishedRow({ ride }: { ride: CompletedRide }) {
                     {ride.guestName} · {formatRideTime(new Date(ride.completedAt))}
                 </p>
                 {ride.phone && (
-                    <a
-                        href={`tel:${ride.phone}`}
-                        className="text-xs text-orange-300 hover:text-orange-400"
-                    >
-                        <Phone size={14} /> Call {ride.guestName} · {ride.phone}
-                    </a>
+                    <p className="text-xs text-gray-500">
+                        <Phone size={12} className="inline mr-1" />
+                        {String(ride.phone).includes("*") ? ride.phone : maskPhone(ride.phone)}
+                    </p>
                 )}
             </div>
         </div>
@@ -721,7 +720,6 @@ function Earnings({
     rider: Rider;
     now: Date;
 }) {
-    const [showHistory, setShowHistory] = useState(false);
     if (rides === null) return null;
     const { total, count, unpriced } = weeklyEarnings(rides, now);
     const rating = averageRating(rider);
@@ -763,35 +761,9 @@ function Earnings({
                     {unpriced === 1 ? " isn't" : " aren't"} in the total.
                 </p>
             )}
-            <button onClick={() => setShowHistory(!showHistory)} className={secondaryButton}>
-                <History size={18} /> {showHistory ? "Hide history" : "View history"}
-            </button>
-            {showHistory &&
-                (rides.length === 0 ? (
-                    <p className="text-center text-sm text-gray-500">No completed rides yet.</p>
-                ) : (
-                    <div className="space-y-2 max-h-96 overflow-y-auto">
-                        {rides.map((r) => (
-                            <div
-                                key={r.id}
-                                className="bg-black/30 border border-white/5 rounded-xl p-3 text-sm"
-                            >
-                                <p className="font-bold text-white">
-                                    {r.pickupName} → {r.dropName}
-                                    {r.fare !== null && (
-                                        <span className="text-orange-400">
-                                            {" "}
-                                            · {formatFare(r.fare)}
-                                        </span>
-                                    )}
-                                </p>
-                                <p className="text-gray-500">
-                                    {r.guestName} · {formatRideTime(new Date(r.completedAt))}
-                                </p>
-                            </div>
-                        ))}
-                    </div>
-                ))}
+            <Link href="/pilots/history" className={secondaryButton}>
+                <History size={18} /> View history
+            </Link>
         </div>
     );
 }

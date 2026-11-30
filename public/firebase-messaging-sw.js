@@ -43,6 +43,15 @@ messaging.onBackgroundMessage((payload) => {
                   ],
               }
             : {}),
+        // Pilots can take or dismiss a request straight from the notification.
+        ...(tag === "ride-request"
+            ? {
+                  actions: [
+                      { action: "accept", title: "Accept" },
+                      { action: "reject", title: "Reject" },
+                  ],
+              }
+            : {}),
     };
 
     self.registration.showNotification(title, notificationOptions);
@@ -52,17 +61,36 @@ messaging.onBackgroundMessage((payload) => {
 self.addEventListener("notificationclick", (event) => {
     event.notification.close();
 
-    const targetUrl = event.notification.data?.targetUrl || "/partner";
+    const data = event.notification.data || {};
+    const targetUrl = data.targetUrl || "/partner";
+    const requestId = data.requestId;
+
+    // Accept/reject are handled without leaving the notification's context;
+    // accept opens the pilots dashboard with the request ready to take.
+    if (event.action === "reject") {
+        return;
+    }
+
+    const acceptUrl =
+        event.action === "accept" && requestId
+            ? `/pilots?accept=${encodeURIComponent(requestId)}`
+            : null;
+    const url = acceptUrl || targetUrl;
 
     event.waitUntil(
         clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
             for (const client of clientList) {
+                if (acceptUrl && client.url.includes("/pilots") && "focus" in client) {
+                    client.postMessage({ type: "accept-ride", requestId });
+                    if ("navigate" in client) client.navigate(acceptUrl);
+                    return client.focus();
+                }
                 if (client.url.includes(targetUrl) && "focus" in client) {
                     return client.focus();
                 }
             }
             if (clients.openWindow) {
-                return clients.openWindow(targetUrl);
+                return clients.openWindow(url);
             }
         })
     );

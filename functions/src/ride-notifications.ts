@@ -47,6 +47,7 @@ interface Push {
     // Seconds; how long FCM keeps the push relevant before dropping it.
     ttl: number;
     targetUrl?: string;
+    requestId?: string;
 }
 
 async function pushUids(uids: string[], { ttl, targetUrl = PILOT_URL, ...push }: Push) {
@@ -135,10 +136,10 @@ export const notifyRidersOfRequest = onDocumentCreated(
         const data = event.data?.data();
         if (!data) return;
         const ride = rideOf(data);
-        await pushRiders(
-            pushAudience("new", ride),
-            requestPush(data, ride.scheduled ? "New scheduled ride" : "New ride request")
-        );
+        await pushRiders(pushAudience("new", ride), {
+            ...requestPush(data, ride.scheduled ? "New scheduled ride" : "New ride request"),
+            requestId: event.params.requestId,
+        });
     }
 );
 
@@ -167,10 +168,10 @@ export const onRideRequestUpdated = onDocumentUpdated(
             before.riderPreference === "female" &&
             after.riderPreference === "any"
         ) {
-            await pushRiders(
-                pushAudience("widened", rideOf(after)),
-                requestPush(after, "New ride request")
-            );
+            await pushRiders(pushAudience("widened", rideOf(after)), {
+                ...requestPush(after, "New ride request"),
+                requestId: event.params.requestId,
+            });
         }
 
         const rated = newRating(before, after);
@@ -190,10 +191,10 @@ export const onRideRequestUpdated = onDocumentUpdated(
         // A higher offer is a fresh reason for riders to take it.
         const raised = fareIncrease(before, after);
         if (after.status === "pending" && raised !== null) {
-            await pushRiders(
-                pushAudience("new", rideOf(after)),
-                requestPush(after, `Fare raised by ₹${raised}: now ₹${after.fare}`)
-            );
+            await pushRiders(pushAudience("new", rideOf(after)), {
+                ...requestPush(after, `Fare raised by ₹${raised}: now ₹${after.fare}`),
+                requestId: event.params.requestId,
+            });
         }
 
         // Acceptance tells the customer who's coming, with a call link and a

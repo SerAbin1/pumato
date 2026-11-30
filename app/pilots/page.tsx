@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import {
@@ -867,6 +867,37 @@ function Dashboard({ user, rider }: { user: User; rider: Rider }) {
     // A rider takes one ride at a time; unknown until their rides load.
     const hasActiveRide =
         myRides === null ? null : myRides.some((r) => occupiesRider(r, now, schedule));
+
+    const attemptedAccepts = useRef<Set<string>>(new Set());
+    const tryAccept = useCallback(
+        async (requestId: string) => {
+            if (attemptedAccepts.current.has(requestId)) return;
+            attemptedAccepts.current.add(requestId);
+            try {
+                await acceptRide(requestId, { uid: user.uid, name: rider.name });
+                toast.success("Ride accepted");
+            } catch (error) {
+                console.error("Couldn't accept the ride from notification:", error);
+                toast.error("Couldn't accept the ride. Open the dashboard to try again.");
+            }
+        },
+        [user.uid, rider.name]
+    );
+
+    // Accept a ride straight from a notification action.
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const fromUrl = params.get("accept");
+        if (fromUrl) void tryAccept(fromUrl);
+
+        const handler = (event: MessageEvent) => {
+            if (event.data?.type === "accept-ride" && event.data.requestId) {
+                void tryAccept(String(event.data.requestId));
+            }
+        };
+        navigator.serviceWorker?.addEventListener("message", handler);
+        return () => navigator.serviceWorker?.removeEventListener("message", handler);
+    }, [tryAccept]);
 
     useEffect(() => {
         fetchRidesSettings()

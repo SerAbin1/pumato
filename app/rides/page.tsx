@@ -32,6 +32,7 @@ import { useFcmToken } from "@/app/hooks/useFcmToken";
 import { DEFAULT_CAMPUS_CONFIG } from "@/lib/constants";
 import {
     cancelRideRequest,
+    confirmRideByUser,
     createRideRequest,
     EMPTY_RIDES_STATS,
     fetchRidesSettings,
@@ -78,6 +79,7 @@ import {
     secondsToScheduledCancel,
     splitMyRides,
     userCanCancel,
+    userCanConfirmRide,
 } from "@/lib/rides";
 import { istInstant } from "@/lib/ist";
 import CustomSelect from "@/app/components/CustomSelect";
@@ -548,22 +550,26 @@ function RideFollowUp({ ride }: { ride: RideRequest }) {
 
 /**
  * The pilot who accepted. A ride now gets their number at accept and a one-minute
- * cancel window; a scheduled ride has no confirm step and gets the pilot's
- * number as soon as they accept.
+ * cancel window; the customer then confirms (or cancels) by hand, and confirming
+ * reveals the full number. A scheduled ride has no confirm step and gets the
+ * pilot's number as soon as they accept.
  */
 function PilotAssigned({
     ride,
     now,
     onCancel,
+    onConfirm,
 }: {
     ride: RideRequest;
     now: Date;
     onCancel?: (ride: RideRequest) => void;
+    onConfirm?: (ride: RideRequest) => void;
 }) {
     const scheduled = !!scheduledTime(ride);
     const done = ride.status === "completed";
     const cancelSeconds = scheduled ? null : secondsToCancelAfterAccept(ride, now);
     const confirmed = !!ride.userConfirmedAt;
+    const canConfirm = !scheduled && !done && userCanConfirmRide(ride);
     // A scheduled ride exposes the pilot's number when they accept; a ride now
     // gets it at acceptance too, but hides the full number until confirmed.
     const phone = scheduled
@@ -629,6 +635,11 @@ function PilotAssigned({
                                 Cancel within {cancelSeconds}s if you no longer need the ride.
                             </p>
                         </div>
+                        {canConfirm && onConfirm && (
+                            <button onClick={() => onConfirm(ride)} className={primaryButton}>
+                                Confirm ride
+                            </button>
+                        )}
                         {onCancel && (
                             <button
                                 onClick={() => onCancel(ride)}
@@ -638,12 +649,27 @@ function PilotAssigned({
                             </button>
                         )}
                     </div>
+                ) : confirmed ? (
+                    <p className="text-xs text-emerald-300">Ride confirmed</p>
                 ) : (
-                    <p className="text-xs text-emerald-300">
-                        {confirmed
-                            ? "Ride confirmed"
-                            : "Your pilot is on the way. Call them if you need anything."}
-                    </p>
+                    <div className="space-y-2 pt-1">
+                        <p className="text-xs text-gray-400">
+                            Your pilot is on the way. Confirm the ride to reveal their number.
+                        </p>
+                        {canConfirm && onConfirm && (
+                            <button onClick={() => onConfirm(ride)} className={primaryButton}>
+                                Confirm ride
+                            </button>
+                        )}
+                        {onCancel && (
+                            <button
+                                onClick={() => onCancel(ride)}
+                                className="w-full rounded-lg bg-white/10 hover:bg-white/15 py-2 text-xs font-bold text-gray-300"
+                            >
+                                Cancel ride
+                            </button>
+                        )}
+                    </div>
                 ))}
         </div>
     );
@@ -653,10 +679,12 @@ function MyRideCard({
     ride,
     now,
     onCancel,
+    onConfirm,
 }: {
     ride: RideRequest;
     now: Date;
     onCancel?: (ride: RideRequest) => void;
+    onConfirm?: (ride: RideRequest) => void;
 }) {
     const at = scheduledTime(ride);
     const open = isOpenRide(ride);
@@ -707,6 +735,7 @@ function MyRideCard({
                     ride={ride}
                     now={now}
                     onCancel={cancellable ? onCancel : undefined}
+                    onConfirm={onConfirm}
                 />
             )}
             {ride.status === "completed" && ride.riderName && <RideFollowUp ride={ride} />}
@@ -719,9 +748,10 @@ function MyRideCard({
     );
 }
 
-/** Ride cards with cancel handling; the caller decides which rides to show. */
+/** Ride cards with cancel and confirm handling; the caller decides which rides to show. */
 function RideList({ rides, now, heading }: { rides: RideRequest[]; now: Date; heading?: string }) {
     const [cancelling, setCancelling] = useState<RideRequest | null>(null);
+    const [confirming, setConfirming] = useState<string | null>(null);
 
     const cancel = async (ride: RideRequest) => {
         try {
@@ -733,12 +763,31 @@ function RideList({ rides, now, heading }: { rides: RideRequest[]; now: Date; he
         }
     };
 
+    const confirm = async (ride: RideRequest) => {
+        setConfirming(ride.id);
+        try {
+            await confirmRideByUser(ride.id);
+            toast.success("Ride confirmed");
+        } catch (error) {
+            console.error("Failed to confirm ride:", error);
+            toast.error("Couldn't confirm the ride. Please try again.");
+        } finally {
+            setConfirming(null);
+        }
+    };
+
     if (rides.length === 0) return null;
     return (
         <section className={`${sideColumn} space-y-3`}>
             {heading && <h2 className="text-lg font-black">{heading}</h2>}
             {rides.map((r) => (
-                <MyRideCard key={r.id} ride={r} now={now} onCancel={setCancelling} />
+                <MyRideCard
+                    key={r.id}
+                    ride={r}
+                    now={now}
+                    onCancel={setCancelling}
+                    onConfirm={confirming === r.id ? undefined : confirm}
+                />
             ))}
             <ConfirmModal
                 isOpen={cancelling !== null}

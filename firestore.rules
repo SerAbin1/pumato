@@ -309,6 +309,17 @@ service cloud.firestore {
                         && 'acceptedAt' in resource.data
                         && resource.data.acceptedAt > request.time - duration.value(60, 's')))));
 
+      // The signed-in user confirms their accepted ride now by hand, revealing
+      // the pilot's number. There's no automatic sweep; scheduled rides confirm
+      // through their pilot instead. userCanConfirmRide in lib/rides.ts mirrors this.
+      allow update: if request.auth != null
+        && resource.data.get('userId', null) == request.auth.uid
+        && resource.data.status == 'accepted'
+        && !('scheduledFor' in resource.data)
+        && !('userConfirmedAt' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userConfirmedAt'])
+        && request.resource.data.userConfirmedAt == request.time;
+
       // The signed-in user rates the rider of their completed ride, once.
       // RideRatingSchema in lib/schemas/rides.ts.
       allow update: if request.auth != null

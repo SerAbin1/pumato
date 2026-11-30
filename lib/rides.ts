@@ -373,6 +373,18 @@ export const secondsToCancelAfterAccept = (
     return left > 0 ? left : null;
 };
 
+/**
+ * Whether the customer may confirm their accepted ride now by hand. There's no
+ * automatic sweep: the user confirms (or cancels) whenever they're ready, and
+ * confirming reveals the pilot's full number. Scheduled rides confirm through
+ * their pilot instead. Mirrors the userConfirmedAt rule in firestore.rules.
+ */
+export const userCanConfirmRide = (ride: {
+    status: RideRequestStatus;
+    scheduledFor?: Stamp;
+    userConfirmedAt?: unknown;
+}): boolean => ride.status === "accepted" && !scheduledTime(ride) && !ride.userConfirmedAt;
+
 /** True when the pilot is locked onto a ride and cannot take another one. */
 export const isOnRide = (rider: { onRide?: boolean } | null | undefined) => rider?.onRide === true;
 

@@ -6,6 +6,7 @@ import {
     isOnRide,
     secondsToCancelAfterAccept,
     userCanCancel,
+    userCanConfirmRide,
 } from "@/lib/rides";
 import { istInstant } from "@/lib/ist";
 
@@ -36,6 +37,35 @@ describe("the customer's minute after acceptance", () => {
         ).toBeNull();
         expect(userCanCancel(accepted, new Date(acceptedAt.getTime() + 10_000))).toBe(true);
         expect(userCanCancel(accepted, new Date(acceptedAt.getTime() + 61_000))).toBe(false);
+    });
+});
+
+describe("the customer confirms a ride now by hand", () => {
+    const acceptedAt = new Date(bookedAt.getTime() + 60_000);
+    const accepted = { status: "accepted" as const, acceptedAt: stamp(acceptedAt) };
+
+    it("can confirm an accepted ride now that isn't confirmed yet", () => {
+        expect(userCanConfirmRide(accepted)).toBe(true);
+    });
+
+    it("can't confirm once the ride is already confirmed", () => {
+        expect(userCanConfirmRide({ status: "accepted", userConfirmedAt: stamp(acceptedAt) })).toBe(
+            false
+        );
+    });
+
+    it("can't confirm a scheduled ride; those confirm through the pilot", () => {
+        expect(
+            userCanConfirmRide({
+                status: "accepted",
+                scheduledFor: stamp(new Date(acceptedAt.getTime() + 3_600_000)),
+            })
+        ).toBe(false);
+    });
+
+    it("can't confirm a ride that isn't accepted", () => {
+        expect(userCanConfirmRide({ status: "pending" })).toBe(false);
+        expect(userCanConfirmRide({ status: "completed" })).toBe(false);
     });
 });
 

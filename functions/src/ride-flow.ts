@@ -135,7 +135,7 @@ export function acceptedNotificationBody(ride: AcceptedNotificationRide): string
         .join(" · ");
     return ride.scheduledFor
         ? `${pilot} accepted your ride ${rideRequestBody(ride)}. Open the app to call ${ride.riderName}.`
-        : `${pilot} accepted ${rideRequestBody(ride)}. Confirm within ${USER_CONFIRM_MINUTES} minute or it confirms automatically.`;
+        : `${pilot} accepted ${rideRequestBody(ride)}. Confirm or cancel in the app.`;
 }
 
 /** The user's push when the pilot of a scheduled ride cancels it. */
@@ -202,20 +202,6 @@ export function newRating(
     if (before.rating !== undefined || !isRating(after.rating)) return null;
     if (typeof after.riderUid !== "string") return null;
     return { riderUid: after.riderUid, rating: after.rating };
-}
-
-// The user's window to cancel after a rider accepts; then it confirms itself.
-export const USER_CONFIRM_MINUTES = 1;
-
-/** What the sweep should do to an accepted ride's user confirmation now, or null. */
-export function planUserConfirmation(
-    ride: { status?: string; acceptedAt?: Date; userConfirmedAt?: Date },
-    now: Date
-): "confirm" | null {
-    if (ride.status !== "accepted" || !ride.acceptedAt || ride.userConfirmedAt) return null;
-    return now.getTime() >= ride.acceptedAt.getTime() + USER_CONFIRM_MINUTES * MINUTE_MS
-        ? "confirm"
-        : null;
 }
 
 /** Mirrors PILOT_CANCEL_REASONS in lib/rides.ts: one tap, then a logged reason. */

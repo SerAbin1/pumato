@@ -23,12 +23,10 @@ import {
     newRating,
     pilotCancelLog,
     planScheduledRide,
-    planUserConfirmation,
     pushAudience,
     rideJustConfirmed,
     rideRequestBody,
     SCHEDULED_AUTO_CANCEL_MINUTES,
-    USER_CONFIRM_MINUTES,
     waitlistByCampus,
 } from "./ride-flow";
 import type { PushAudience } from "./ride-flow";
@@ -438,46 +436,5 @@ export const refreshRideStatsHourly = onSchedule(
     { schedule: "every 60 minutes", timeZone: IST_TIME_ZONE },
     async () => {
         await Promise.all([refreshRideStats(), refreshWaitlistStats()]);
-    }
-);
-
-/**
- * Confirms an accepted ride for the user once their minute to cancel is up,
- * so the ride goes ahead even if they close the app. Pending ride-now requests
- * are no longer swept away: they stay open until a pilot accepts or the user
- * cancels them.
- */
-export const autoConfirmAcceptedRides = onSchedule(
-    { schedule: "every 1 minutes", timeZone: IST_TIME_ZONE },
-    async () => {
-        const now = new Date();
-        const cutoff = Timestamp.fromMillis(now.getTime() - USER_CONFIRM_MINUTES * 60_000);
-        const snap = await db
-            .collection("ride_requests")
-            .where("status", "==", "accepted")
-            .where("acceptedAt", "<=", cutoff)
-            .get();
-
-        await Promise.allSettled(
-            snap.docs.map((doc) =>
-                db.runTransaction(async (tx) => {
-                    const fresh = await tx.get(doc.ref);
-                    // A scheduled ride has no customer confirm step; its pilot
-                    // completes it from the pickup time.
-                    if (fresh.get("scheduledFor")) return;
-                    const due =
-                        planUserConfirmation(
-                            {
-                                status: fresh.get("status"),
-                                acceptedAt: toDate(fresh.get("acceptedAt")),
-                                userConfirmedAt: toDate(fresh.get("userConfirmedAt")),
-                            },
-                            now
-                        ) === "confirm";
-                    if (!due) return;
-                    tx.update(doc.ref, { userConfirmedAt: Timestamp.fromDate(now) });
-                })
-            )
-        );
     }
 );

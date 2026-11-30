@@ -16,7 +16,6 @@ import {
     newRating,
     pilotCancelLog,
     planScheduledRide,
-    planUserConfirmation,
     pushAudience,
     rideJustConfirmed,
     rideRequestBody,
@@ -85,6 +84,13 @@ describe("acceptedNotificationBody", () => {
     it("names the pilot and tells the customer to call for a scheduled ride", () => {
         expect(acceptedNotificationBody(acceptedRide)).toBe(
             "Ravi · 4.8★ · 98******10 accepted your ride Gate 1 → Library · Sun 25 Oct, 4:30 PM. Open the app to call Ravi."
+        );
+    });
+
+    it("tells the customer to confirm or cancel a ride now in the app", () => {
+        const rideNow = { ...acceptedRide, scheduledFor: undefined };
+        expect(acceptedNotificationBody(rideNow)).toBe(
+            "Ravi · 4.8★ · 98******10 accepted Gate 1 → Library. Confirm or cancel in the app."
         );
     });
 });
@@ -274,38 +280,6 @@ describe("newRating", () => {
 
     it("ignores a rating on a ride with no rider", () => {
         expect(newRating({ status: "completed" }, { status: "completed", rating: 5 })).toBeNull();
-    });
-});
-
-describe("planUserConfirmation", () => {
-    const accepted = (extra = {}) => ({
-        status: "accepted",
-        acceptedAt: at("16:00"),
-        ...extra,
-    });
-
-    it("gives the user a minute to cancel or confirm", () => {
-        expect(planUserConfirmation(accepted(), at("16:00"))).toBeNull();
-        expect(
-            planUserConfirmation(accepted(), new Date(at("16:00").getTime() + 59_000))
-        ).toBeNull();
-    });
-
-    it("confirms by itself once the minute is up", () => {
-        expect(planUserConfirmation(accepted(), at("16:01"))).toBe("confirm");
-    });
-
-    it("leaves a ride the user already confirmed", () => {
-        expect(
-            planUserConfirmation(accepted({ userConfirmedAt: at("16:00:20") }), at("16:02"))
-        ).toBe(null);
-    });
-
-    it("ignores pending and scheduled-only rides", () => {
-        expect(
-            planUserConfirmation({ status: "pending", acceptedAt: at("16:00") }, at("16:02"))
-        ).toBe(null);
-        expect(planUserConfirmation({ status: "accepted" }, at("16:02"))).toBe(null);
     });
 });
 

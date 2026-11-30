@@ -19,5 +19,4 @@ export {
     rideCompletionStats,
     rideWaitlistStats,
     refreshRideStatsHourly,
-    autoConfirmAcceptedRides,
 } from "./ride-notifications";

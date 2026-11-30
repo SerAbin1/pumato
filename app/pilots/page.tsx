@@ -27,7 +27,6 @@ import {
     formatFare,
     formatRideTime,
     isOnRide,
-    maskPhone,
     occupiesRider,
     passengersLabel,
     pickupAccuracyLabel,
@@ -149,8 +148,6 @@ function useNow(intervalMs = 30_000) {
  * completed since it was saved. The live listener below keeps earnings and
  * history current as the pilot marks rides complete.
  */
-const FINISHED_RIDES_WINDOW_MS = 7 * 60 * 60 * 1000;
-
 function useCompletedRides(uid: string) {
     const [cache, setCache] = useState<CompletedRidesCache | null>(null);
 
@@ -215,18 +212,7 @@ function useCompletedRides(uid: string) {
         [uid, update]
     );
 
-    /** Rides completed in the last few hours, for the faded rows on the ride list. */
-    const recent = useCallback(
-        (now: Date) =>
-            (cache?.rides ?? []).filter(
-                (r) =>
-                    r.completedAt >= now.getTime() - FINISHED_RIDES_WINDOW_MS &&
-                    r.completedAt <= now.getTime() + 60_000
-            ),
-        [cache]
-    );
-
-    return { rides: cache?.rides ?? null, recent };
+    return { rides: cache?.rides ?? null };
 }
 
 /** Route, fare, and for a scheduled or female-preference ride, a badge saying so. */
@@ -265,45 +251,14 @@ function RideSummary({ ride, detail }: { ride: RideRequest; detail?: ReactNode }
     );
 }
 
-/** One of the rider's finished rides: the ride list's settled rows, kept from the browser's copy. */
-function FinishedRow({ ride }: { ride: CompletedRide }) {
-    return (
-        <div className="bg-black/30 border border-white/5 rounded-xl p-4 opacity-60">
-            <div className="flex items-center justify-between gap-2">
-                <p className="font-bold text-white">
-                    {ride.pickupName} → {ride.dropName}
-                    {ride.fare !== null && (
-                        <span className="text-orange-400"> · {formatFare(ride.fare)}</span>
-                    )}
-                </p>
-                <span className={`${badgeClass} bg-green-500/15 text-green-300`}>Completed</span>
-            </div>
-            <div className="space-y-1">
-                <p className="text-sm text-gray-400">
-                    {ride.guestName} · {formatRideTime(new Date(ride.completedAt))}
-                </p>
-                {ride.phone && (
-                    <p className="text-xs text-gray-500">
-                        <Phone size={12} className="inline mr-1" />
-                        {String(ride.phone).includes("*") ? ride.phone : maskPhone(ride.phone)}
-                    </p>
-                )}
-            </div>
-        </div>
-    );
-}
-
 /** Rides this pilot accepted and hasn't finished: contact, complete and cancel. */
 function MyRides({
     rides,
-    finished,
     schedule,
     riderUid,
     now,
 }: {
     rides: RideRequest[] | null;
-    // Completed rides of the last few hours, from the browser's cache.
-    finished: CompletedRide[];
     schedule: RideSchedule;
     riderUid: string;
     now: Date;
@@ -325,12 +280,11 @@ function MyRides({
     };
 
     if (rides === null) return null;
-    if (!rides.length && !finished.length) return null;
+    if (!rides.length) return null;
     // Rides now first, then scheduled rides soonest first.
     const sorted = [...rides].sort(
         (a, b) => (scheduledTime(a)?.getTime() ?? 0) - (scheduledTime(b)?.getTime() ?? 0)
     );
-    const settled = [...finished].sort((a, b) => b.completedAt - a.completedAt);
     return (
         <div className={cardClass}>
             <h2 className="font-black">Your rides</h2>
@@ -485,9 +439,6 @@ function MyRides({
                     </div>
                 );
             })}
-            {settled.map((r) => (
-                <FinishedRow key={r.id} ride={r} />
-            ))}
             <ConfirmModal
                 isOpen={completing !== null}
                 onClose={() => setCompleting(null)}
@@ -958,13 +909,7 @@ function Dashboard({ user, rider }: { user: User; rider: Rider }) {
                     </button>
                 </div>
 
-                <MyRides
-                    rides={myRides}
-                    finished={completed.recent(now)}
-                    schedule={schedule}
-                    riderUid={user.uid}
-                    now={now}
-                />
+                <MyRides rides={myRides} schedule={schedule} riderUid={user.uid} now={now} />
                 <div className="max-lg:order-last">
                     <Earnings rides={completed.rides} rider={rider} now={now} />
                 </div>

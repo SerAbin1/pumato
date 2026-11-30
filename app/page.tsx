@@ -393,7 +393,7 @@ export default function GatewayPage() {
                                         Rides.
                                     </h2>
                                     <p className="text-gray-300 text-sm md:text-base max-w-sm mb-4 line-clamp-2">
-                                        Anywhere on campus, now or later. Book a pilot in seconds.
+                                        Everyday rides, everywhere you go.
                                     </p>
                                     <span className="inline-flex items-center gap-2 text-white font-bold border-b border-white/30 pb-1 group-hover:border-orange-500 group-hover:text-orange-500 transition-colors text-sm">
                                         Book a Ride <ArrowRight size={16} />

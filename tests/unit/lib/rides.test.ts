@@ -672,10 +672,16 @@ describe("canPilotComplete", () => {
 
     it("waits for the scheduled pickup time", () => {
         expect(
-            canPilotComplete({ status: "accepted", scheduledFor }, istInstant("2026-10-25", "16:29"))
+            canPilotComplete(
+                { status: "accepted", scheduledFor },
+                istInstant("2026-10-25", "16:29")
+            )
         ).toBe(false);
         expect(
-            canPilotComplete({ status: "accepted", scheduledFor }, istInstant("2026-10-25", "16:30"))
+            canPilotComplete(
+                { status: "accepted", scheduledFor },
+                istInstant("2026-10-25", "16:30")
+            )
         ).toBe(true);
     });
 
@@ -684,7 +690,10 @@ describe("canPilotComplete", () => {
             canPilotComplete({ status: "pending", scheduledFor }, istInstant("2026-10-25", "16:31"))
         ).toBe(false);
         expect(
-            canPilotComplete({ status: "completed", scheduledFor }, istInstant("2026-10-25", "16:31"))
+            canPilotComplete(
+                { status: "completed", scheduledFor },
+                istInstant("2026-10-25", "16:31")
+            )
         ).toBe(false);
         expect(canPilotComplete({ status: "accepted" }, istInstant("2026-10-25", "16:31"))).toBe(
             false
@@ -800,7 +809,10 @@ describe("userCanCancel", () => {
 describe("rideReadyToComplete", () => {
     it("lets the pilot finish a ride-now once the user confirmed", () => {
         expect(
-            rideReadyToComplete({ status: "accepted", userConfirmedAt: { toDate: () => new Date() } })
+            rideReadyToComplete({
+                status: "accepted",
+                userConfirmedAt: { toDate: () => new Date() },
+            })
         ).toBe(true);
     });
 

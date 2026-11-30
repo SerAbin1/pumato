@@ -272,8 +272,7 @@ export const rideAcceptedMessage = (ride: {
 };
 
 /** Still waiting for, or with, a rider. */
-export const isOpenRide = (ride: MyRide) =>
-    ride.status === "pending" || ride.status === "accepted";
+export const isOpenRide = (ride: MyRide) => ride.status === "pending" || ride.status === "accepted";
 
 /** The user's rides still under way, latest first, and the rest, latest first. */
 export const splitMyRides = <T extends MyRide>(rides: T[], now: Date) => {

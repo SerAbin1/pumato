@@ -432,15 +432,14 @@ function BookedCard({ booking, onReset }: { booking: Booking; onReset: () => voi
                 )}
                 {booking.scheduledFor ? (
                     <>
-                        {formatRideTime(booking.scheduledFor)}. Every pilot on campus sees it,
-                        even offline. We&apos;ll tell you who accepts, with a Call button — and
-                        cancel it for you if nobody does 30 min before pickup. Follow it under
-                        Your rides.
+                        {formatRideTime(booking.scheduledFor)}. Every pilot on campus sees it, even
+                        offline. We&apos;ll tell you who accepts, with a Call button — and cancel it
+                        for you if nobody does 30 min before pickup. Follow it under Your rides.
                     </>
                 ) : (
                     <>
-                        Stays open until a pilot accepts or you cancel it. We&apos;ll tell you
-                        as soon as a pilot accepts, with their number to call.
+                        Stays open until a pilot accepts or you cancel it. We&apos;ll tell you as
+                        soon as a pilot accepts, with their number to call.
                     </>
                 )}
             </p>
@@ -615,32 +614,36 @@ function PilotAssigned({
                     Cancel ride
                 </button>
             )}
-            {!done && !scheduled && (cancelSeconds !== null ? (
-                <div className="space-y-2 pt-1">
-                    <div className="flex items-center justify-center gap-3">
-                        <CountdownTimer
-                            secondsLeft={cancelSeconds}
-                            totalSeconds={CUSTOMER_CANCEL_MS / 1000}
-                            size={64}
-                        />
-                        <p className="text-xs text-gray-400">
-                            Cancel within {cancelSeconds}s if you no longer need the ride.
-                        </p>
+            {!done &&
+                !scheduled &&
+                (cancelSeconds !== null ? (
+                    <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-center gap-3">
+                            <CountdownTimer
+                                secondsLeft={cancelSeconds}
+                                totalSeconds={CUSTOMER_CANCEL_MS / 1000}
+                                size={64}
+                            />
+                            <p className="text-xs text-gray-400">
+                                Cancel within {cancelSeconds}s if you no longer need the ride.
+                            </p>
+                        </div>
+                        {onCancel && (
+                            <button
+                                onClick={() => onCancel(ride)}
+                                className="w-full rounded-lg bg-white/10 hover:bg-white/15 py-2 text-xs font-bold text-gray-300"
+                            >
+                                Cancel ride
+                            </button>
+                        )}
                     </div>
-                    {onCancel && (
-                        <button
-                            onClick={() => onCancel(ride)}
-                            className="w-full rounded-lg bg-white/10 hover:bg-white/15 py-2 text-xs font-bold text-gray-300"
-                        >
-                            Cancel ride
-                        </button>
-                    )}
-                </div>
-            ) : (
-                <p className="text-xs text-emerald-300">
-                    {confirmed ? "Ride confirmed" : "Your pilot is on the way. Call them if you need anything."}
-                </p>
-            ))}
+                ) : (
+                    <p className="text-xs text-emerald-300">
+                        {confirmed
+                            ? "Ride confirmed"
+                            : "Your pilot is on the way. Call them if you need anything."}
+                    </p>
+                ))}
         </div>
     );
 }
@@ -716,15 +719,7 @@ function MyRideCard({
 }
 
 /** Ride cards with cancel handling; the caller decides which rides to show. */
-function RideList({
-    rides,
-    now,
-    heading,
-}: {
-    rides: RideRequest[];
-    now: Date;
-    heading?: string;
-}) {
+function RideList({ rides, now, heading }: { rides: RideRequest[]; now: Date; heading?: string }) {
     const [cancelling, setCancelling] = useState<RideRequest | null>(null);
 
     const cancel = async (ride: RideRequest) => {
@@ -742,12 +737,7 @@ function RideList({
         <section className={`${sideColumn} space-y-3`}>
             {heading && <h2 className="text-lg font-black">{heading}</h2>}
             {rides.map((r) => (
-                <MyRideCard
-                    key={r.id}
-                    ride={r}
-                    now={now}
-                    onCancel={setCancelling}
-                />
+                <MyRideCard key={r.id} ride={r} now={now} onCancel={setCancelling} />
             ))}
             <ConfirmModal
                 isOpen={cancelling !== null}
@@ -1261,13 +1251,7 @@ export default function RidesPage() {
 
     return (
         <RidesShell title="Pumato Rides" subtitle="Anywhere on campus, now or later.">
-            {hasActiveRide && (
-                <RideList
-                    rides={activeRides}
-                    now={now}
-                    heading="Your rides"
-                />
-            )}
+            {hasActiveRide && <RideList rides={activeRides} now={now} heading="Your rides" />}
 
             <div className={`${mainColumn} space-y-4`}>
                 {showStats && <StatsBand stats={stats} />}
@@ -1294,11 +1278,7 @@ export default function RidesPage() {
                 }
             />
 
-            <RideList
-                rides={past}
-                now={now}
-                heading="Ride history"
-            />
+            <RideList rides={past} now={now} heading="Ride history" />
 
             <ConfirmModal
                 isOpen={noFemalePilot}

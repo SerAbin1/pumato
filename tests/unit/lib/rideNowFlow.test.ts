@@ -25,9 +25,9 @@ describe("the customer's minute after acceptance", () => {
     it("is a cancel window, not a confirm step", () => {
         expect(CUSTOMER_CANCEL_MS).toBe(60_000);
         expect(secondsToCancelAfterAccept(accepted, acceptedAt)).toBe(60);
-        expect(
-            secondsToCancelAfterAccept(accepted, new Date(acceptedAt.getTime() + 30_000))
-        ).toBe(30);
+        expect(secondsToCancelAfterAccept(accepted, new Date(acceptedAt.getTime() + 30_000))).toBe(
+            30
+        );
     });
 
     it("closes after a minute, leaving the ride with its pilot", () => {

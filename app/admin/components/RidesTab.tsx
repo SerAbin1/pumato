@@ -414,9 +414,9 @@ function SettingsSection() {
 
             <div className="space-y-2">
                 <p className="text-xs text-gray-400">
-                    Ride now requests stay open until a pilot accepts or the customer cancels.
-                    For scheduled rides, the accepted pilot is asked to confirm before the ride;
-                    if they don&apos;t in time, it goes back to every online pilot.
+                    Ride now requests stay open until a pilot accepts or the customer cancels. For
+                    scheduled rides, the accepted pilot is asked to confirm before the ride; if they
+                    don&apos;t in time, it goes back to every online pilot.
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {SCHEDULE_FIELDS.map(({ key, label }) => (
@@ -902,7 +902,8 @@ function CancellationLogSection() {
                                 )}
                             </p>
                             <p className="text-gray-400">
-                                {log.riderName} · {log.reason} · requested by {log.userId ?? "guest"}
+                                {log.riderName} · {log.reason} · requested by{" "}
+                                {log.userId ?? "guest"}
                             </p>
                             <p className="text-xs text-gray-500">
                                 Cancelled {formatTime(log.cancelledAt)}

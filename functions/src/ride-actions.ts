@@ -116,7 +116,10 @@ export const pilotCancelRide = onCall<{ requestId: string; reason: string }>(asy
         }
         const scheduledFor = toDate(ride.scheduledFor);
         if (!scheduledFor) {
-            throw new HttpsError("failed-precondition", "Only scheduled rides can be released here.");
+            throw new HttpsError(
+                "failed-precondition",
+                "Only scheduled rides can be released here."
+            );
         }
 
         // Releasing every assignment field is what puts it back in the pool:
@@ -202,7 +205,10 @@ export const pilotCompleteRide = onCall<{ requestId: string }>(async (request) =
         }
         const scheduledFor = toDate(ride.scheduledFor);
         if (!scheduledFor || !canPilotComplete(scheduledFor, now)) {
-            throw new HttpsError("failed-precondition", "You can complete it from the pickup time.");
+            throw new HttpsError(
+                "failed-precondition",
+                "You can complete it from the pickup time."
+            );
         }
         tx.update(ref, { status: "completed", completedAt: Timestamp.fromDate(now) });
     });

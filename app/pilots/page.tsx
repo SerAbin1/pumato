@@ -392,7 +392,7 @@ function MyRides({
                                         Ride confirmed
                                     </p>
                                 )}
-                                {((scheduledTime(r) ? canPilotComplete(r, now) : true)) && (
+                                {(scheduledTime(r) ? canPilotComplete(r, now) : true) && (
                                     <button
                                         onClick={() => setCompleting(r)}
                                         disabled={busy === r.id}
@@ -405,7 +405,8 @@ function MyRides({
                                 )}
                                 {scheduledTime(r) && !canPilotComplete(r, now) && (
                                     <p className="text-xs text-gray-500 text-center">
-                                        Unlocks at the pickup time ({formatRideTime(scheduledTime(r)!)})
+                                        Unlocks at the pickup time (
+                                        {formatRideTime(scheduledTime(r)!)})
                                     </p>
                                 )}
                                 {!scheduledTime(r) && secondsLeft !== null && (

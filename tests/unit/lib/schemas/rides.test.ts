@@ -33,7 +33,6 @@ describe("RideScheduleSchema", () => {
         const schedule = { ...DEFAULT_RIDE_SCHEDULE, reminderMinutes: 15, confirmMinutes: 15 };
         expect(RideScheduleSchema.safeParse(schedule).success).toBe(false);
     });
-
 });
 
 const request = {

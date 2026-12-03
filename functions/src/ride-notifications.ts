@@ -141,7 +141,7 @@ export const notifyRidersOfRequest = onDocumentCreated(
     }
 );
 
-/** The client transaction does this too; the trigger also catches admin writes. */
+/** Frees a pilot whose ride just closed, whatever closed it (cancel or completion). */
 async function freePilot(uid: unknown) {
     if (typeof uid !== "string") return;
     await db

@@ -263,7 +263,7 @@ export async function widenRideRequest(requestId: string): Promise<void> {
     await updateDoc(doc(db, COLLECTIONS.RIDE_REQUESTS, requestId), { riderPreference: "any" });
 }
 
-/** The user cancels their ride and frees the pilot if one had accepted it. */
+/** The user cancels their ride; the pilot's lock is freed by the trigger. */
 export async function cancelRideRequest(requestId: string, userId: string): Promise<void> {
     const ref = doc(db, COLLECTIONS.RIDE_REQUESTS, requestId);
     await runTransaction(db, async (tx) => {
@@ -273,12 +273,6 @@ export async function cancelRideRequest(requestId: string, userId: string): Prom
             throw new Error("This ride is already closed.");
         }
         tx.update(ref, { status: "cancelled", cancelledAt: serverTimestamp() });
-        if (data.riderUid) {
-            tx.update(doc(db, COLLECTIONS.RIDERS, String(data.riderUid)), {
-                onRide: false,
-                updatedAt: serverTimestamp(),
-            });
-        }
     });
 }
 

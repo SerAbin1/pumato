@@ -190,16 +190,17 @@ describe("ride updates", () => {
         expect(tx.update).not.toHaveBeenCalledWith({ path: "riders/rider1" }, expect.anything());
     });
 
-    it("frees the pilot when the user cancels an accepted ride", async () => {
+    it("does not touch the pilot's rider doc when the user cancels an accepted ride", async () => {
         const tx = fakeTransactionFor({
             "ride_requests/r1": { status: "accepted", riderUid: "rider1", userId: "u1" },
             "riders/rider1": { onRide: true },
         });
         await cancelRideRequest("r1", "u1");
         expect(tx.update).toHaveBeenCalledWith(
-            { path: "riders/rider1" },
-            expect.objectContaining({ onRide: false })
+            { path: "ride_requests/r1" },
+            { status: "cancelled", cancelledAt: "SERVER_TS" }
         );
+        expect(tx.update).not.toHaveBeenCalledWith({ path: "riders/rider1" }, expect.anything());
     });
 });
 

@@ -18,6 +18,7 @@ export const manageCoupons = callable("manageCoupons");
 export const checkoutCoupon = callable("checkoutCoupon");
 export const manageUsers = callable("manageUsers");
 export const sendFcmNotification = callable("sendFcmNotification");
+export const manageNotifications = callable("manageNotifications");
 export const refreshTrending = callable("refreshTrending");
 export const placeDirectOrder = callable("placeDirectOrder");
 export const updateDirectOrder = callable("updateDirectOrder");

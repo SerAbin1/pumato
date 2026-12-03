@@ -38,6 +38,7 @@ import type {
 } from "@/lib/schemas/siteContent";
 import type { MarketplaceListingSchema, MarketplaceRequestSchema } from "@/lib/schemas/marketplace";
 import type { FeedbackSchema } from "@/lib/schemas/feedback";
+import type { NotificationSchema } from "@/lib/schemas/notifications";
 import type { PAYMENT_STATUSES, PaymentSchema } from "@/lib/schemas/payment";
 import type {
     RIDE_REQUEST_STATUSES,
@@ -196,6 +197,7 @@ export type MarketplaceRequest = z.infer<typeof MarketplaceRequestSchema> & { id
 // --- Feedback & payments ---
 
 export type Feedback = z.infer<typeof FeedbackSchema> & { id: string };
+export type Notification = z.infer<typeof NotificationSchema>;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export type Payment = z.infer<typeof PaymentSchema>;
 

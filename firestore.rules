@@ -130,6 +130,11 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
+    // --- Notifications: admin writes and reads custom push broadcasts ---
+    match /notifications/{document} {
+      allow read, write: if isAdmin();
+    }
+
     // --- Feedback: anyone can send a message, only admins read or triage ---
     match /feedback/{document} {
       allow create: if request.resource.data.keys().hasOnly(['message', 'userId', 'userEmail', 'page', 'status', 'createdAt'])

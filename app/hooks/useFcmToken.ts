@@ -14,8 +14,13 @@ import type { AdminUser } from "@/app/context/AdminAuthContext";
  * Only runs client-side (guarded by `getFirebaseMessaging`).
  *
  * @param user - Firebase Auth user object (must have a `.uid`)
+ * @param campusId - the user's selected campus, if any (stored on the token doc
+ *   so admin broadcasts can target a campus)
  */
-export function useFcmToken(user: Pick<AdminUser, "uid" | "restaurantId"> | null | undefined): {
+export function useFcmToken(
+    user: AdminUser | null | undefined,
+    { campusId }: { campusId?: string | null } = {}
+): {
     /** null until checked; "unsupported" when this browser can't receive web push */
     permission: NotificationPermission | "unsupported" | null;
     token: string | null;
@@ -57,7 +62,22 @@ export function useFcmToken(user: Pick<AdminUser, "uid" | "restaurantId"> | null
         if (!fcmToken) return;
         setToken(fcmToken);
 
-        // 4. Only write to Firestore if the token has changed
+        // 4. Derive the user's roles from their ID-token claims so admin
+        //    broadcasts can target by role. Users with no role claim are
+        //    customers.
+        let roles: string[] = [];
+        try {
+            if (user) {
+                const claims = await user.getIdTokenResult();
+                const roleClaims = ["admin", "partner", "rider", "deliveryPartner"] as const;
+                const claimed = roleClaims.filter((r) => claims.claims[r] === true);
+                roles = claimed.length > 0 ? claimed : ["customer"];
+            }
+        } catch (err) {
+            console.warn("FCM role claims failed:", err);
+        }
+
+        // 5. Only write to Firestore if anything has changed
         try {
             const tokenRef = doc(db, COLLECTIONS.FCM_TOKENS, uid);
             const existing = await getDoc(tokenRef);
@@ -65,18 +85,22 @@ export function useFcmToken(user: Pick<AdminUser, "uid" | "restaurantId"> | null
 
             const tokenChanged = !existing.exists() || existingData?.token !== fcmToken;
             const restaurantIdChanged = existingData?.restaurantId !== restaurantId;
+            const campusChanged = existingData?.campusId !== (campusId ?? null);
+            const rolesChanged = JSON.stringify(existingData?.roles) !== JSON.stringify(roles);
 
-            if (tokenChanged || restaurantIdChanged) {
+            if (tokenChanged || restaurantIdChanged || campusChanged || rolesChanged) {
                 await setDoc(tokenRef, {
                     token: fcmToken,
                     updatedAt: new Date().toISOString(),
                     restaurantId,
+                    campusId: campusId ?? null,
+                    roles,
                 });
             }
         } catch (err) {
             console.warn("FCM token save failed:", err);
         }
-    }, [uid, restaurantId]);
+    }, [uid, restaurantId, campusId, user]);
 
     useEffect(() => {
         // eslint-disable-next-line react-hooks/set-state-in-effect

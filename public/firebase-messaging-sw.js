@@ -34,6 +34,8 @@ messaging.onBackgroundMessage((payload) => {
         renotify: true, // Still plays sound/vibration even if replacing
         vibrate: [200, 100, 200],
         data: payload.data,
+        // Custom notifications may carry an image to show in the push.
+        ...(payload.data?.imageUrl ? { image: payload.data.imageUrl } : {}),
         // The ride page has the direct call button and the minute-long cancel.
         ...(tag === "ride-accepted"
             ? {

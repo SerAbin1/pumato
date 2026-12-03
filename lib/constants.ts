@@ -18,6 +18,7 @@ export const COLLECTIONS = {
     ANALYTICS_EVENTS: "analytics_events",
     ANALYTICS_DAILY: "analytics_daily",
     RIDE_WAITLIST: "ride_waitlist",
+    NOTIFICATIONS: "notifications",
 };
 
 export const COUNTER_DOCS = {

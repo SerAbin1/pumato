@@ -25,7 +25,18 @@ import {
 } from "@/lib/rides";
 import { RIDE_REQUEST_STATUSES, RIDER_GENDERS } from "@/lib/schemas/rides";
 import toast from "react-hot-toast";
-import { Check, ChevronDown, Loader2, Phone, Plus, Save, Trash2, X } from "lucide-react";
+import {
+    Check,
+    ChevronDown,
+    Loader2,
+    Phone,
+    Plus,
+    Save,
+    Trash2,
+    X,
+    AlertCircle,
+} from "lucide-react";
+import ConfirmModal from "../../components/ConfirmModal";
 import type {
     RideCancellation,
     RideFares,
@@ -49,9 +60,35 @@ const RIDER_ACTIONS: Partial<
     pending: [
         { action: "APPROVE_RIDER", label: "Approve", className: "bg-green-600" },
         { action: "REJECT_RIDER", label: "Reject", className: "bg-red-600" },
+        {
+            action: "DELETE_RIDER",
+            label: "Delete",
+            className: "bg-gray-800 border border-red-500/50 text-red-400",
+        },
     ],
-    approved: [{ action: "REVOKE_RIDER", label: "Revoke", className: "bg-red-600" }],
-    revoked: [{ action: "UNREVOKE_RIDER", label: "Un-revoke", className: "bg-green-600" }],
+    approved: [
+        { action: "REVOKE_RIDER", label: "Revoke", className: "bg-red-600" },
+        {
+            action: "DELETE_RIDER",
+            label: "Delete",
+            className: "bg-gray-800 border border-red-500/50 text-red-400",
+        },
+    ],
+    rejected: [
+        {
+            action: "DELETE_RIDER",
+            label: "Delete",
+            className: "bg-gray-800 border border-red-500/50 text-red-400",
+        },
+    ],
+    revoked: [
+        { action: "UNREVOKE_RIDER", label: "Un-revoke", className: "bg-green-600" },
+        {
+            action: "DELETE_RIDER",
+            label: "Delete",
+            className: "bg-gray-800 border border-red-500/50 text-red-400",
+        },
+    ],
 };
 
 const REQUEST_STATUS_STYLES: Record<RideRequestStatus, string> = {
@@ -580,6 +617,10 @@ function PilotsSection() {
     const [filter, setFilter] = useState<RiderStatus>("pending");
     const [busy, setBusy] = useState<string | null>(null);
     const [expanded, setExpanded] = useState<string | null>(null);
+    const [confirmDelete, setConfirmDelete] = useState<{ isOpen: boolean; rider: Rider | null }>({
+        isOpen: false,
+        rider: null,
+    });
 
     const fetchRiders = useCallback(async () => {
         try {
@@ -609,6 +650,27 @@ function PilotsSection() {
             toast.error((error as Error).message || `Failed to ${label.toLowerCase()}`);
         } finally {
             setBusy(null);
+        }
+    };
+
+    const handleDelete = async (rider: Rider) => {
+        setConfirmDelete({ isOpen: true, rider });
+    };
+
+    const confirmDeleteRider = async () => {
+        if (!confirmDelete.rider) return;
+        const uid = confirmDelete.rider.uid;
+        setBusy(uid);
+        try {
+            await manageUsers({ action: "DELETE_RIDER", uid });
+            toast.success("Pilot deleted");
+            await fetchRiders();
+        } catch (error) {
+            console.error("Failed to delete rider:", error);
+            toast.error((error as Error).message || "Failed to delete pilot");
+        } finally {
+            setBusy(null);
+            setConfirmDelete({ isOpen: false, rider: null });
         }
     };
 
@@ -643,116 +705,144 @@ function PilotsSection() {
     const shown = riders?.filter((r) => r.status === filter) ?? [];
 
     return (
-        <section className={sectionClass}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex gap-1 bg-black/30 p-1 rounded-xl">
-                    {(["pending", "approved", "rejected", "revoked"] as const).map((s) => (
-                        <button
-                            key={s}
-                            onClick={() => setFilter(s)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize ${filter === s ? "bg-white/10 text-white" : "text-gray-500"}`}
-                        >
-                            {s} ({riders?.filter((r) => r.status === s).length ?? 0})
-                        </button>
-                    ))}
-                </div>
-            </div>
-
-            {riders === null ? (
-                <p className="text-gray-400">Loading...</p>
-            ) : shown.length === 0 ? (
-                <p className="text-gray-500 text-sm">No {filter} pilots.</p>
-            ) : (
-                <div className="space-y-2">
-                    {shown.map((rider) => (
-                        <div
-                            key={rider.uid}
-                            className="bg-black/30 border border-white/5 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"
-                        >
+        <>
+            <section className={sectionClass}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex gap-1 bg-black/30 p-1 rounded-xl">
+                        {(["pending", "approved", "rejected", "revoked"] as const).map((s) => (
                             <button
-                                onClick={() =>
-                                    setExpanded(expanded === rider.uid ? null : rider.uid)
-                                }
-                                className="min-w-0 text-sm space-y-0.5 text-left"
+                                key={s}
+                                onClick={() => setFilter(s)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize ${filter === s ? "bg-white/10 text-white" : "text-gray-500"}`}
                             >
-                                <p className="font-bold text-white flex items-center gap-2">
-                                    {rider.status === "approved" && (
-                                        <span
-                                            title={rider.online ? "Online" : "Offline"}
-                                            className={`w-2 h-2 rounded-full ${rider.online ? "bg-green-400" : "bg-gray-600"}`}
-                                        />
-                                    )}
-                                    {rider.name}
-                                    <span className="font-mono text-xs text-orange-400">
-                                        {riderRef(rider.uid)}
-                                    </span>
-                                    <ChevronDown
-                                        size={14}
-                                        className={`text-gray-500 transition-transform ${expanded === rider.uid ? "rotate-180" : ""}`}
-                                    />
-                                </p>
-                                <p className="text-gray-400">
-                                    {rider.phone} · {rider.vehicleNumber} · ID {rider.collegeId}
-                                    {rider.gender && (
-                                        <span className="capitalize"> · {rider.gender}</span>
-                                    )}
-                                </p>
-                                <p className="text-xs text-gray-500">{rider.email}</p>
+                                {s} ({riders?.filter((r) => r.status === s).length ?? 0})
                             </button>
-                            <div className="flex gap-2">
-                                <CampusSelect
-                                    value={rider.campusId ?? ""}
-                                    onChange={(campusId) => setCampus(rider.uid, campusId)}
-                                    label={`Campus of ${rider.name}`}
-                                    disabled={busy === rider.uid}
-                                    className="py-1.5"
-                                />
-                                {/* Riders approved before the application asked have none. */}
-                                {!rider.gender && (
-                                    <select
-                                        aria-label={`Gender of ${rider.name}`}
-                                        value=""
-                                        onChange={(e) =>
-                                            setGender(rider.uid, e.target.value as RiderGender)
-                                        }
-                                        disabled={busy === rider.uid}
-                                        className="bg-black/30 border border-orange-500/40 rounded-xl px-2 py-1.5 text-xs text-orange-300"
-                                    >
-                                        <option value="" disabled>
-                                            Set gender
-                                        </option>
-                                        {RIDER_GENDERS.map((g) => (
-                                            <option key={g} value={g} className="capitalize">
-                                                {g}
-                                            </option>
-                                        ))}
-                                    </select>
-                                )}
-                                {RIDER_ACTIONS[rider.status]?.map(
-                                    ({ action, label, className }) => (
-                                        <button
-                                            key={action}
-                                            onClick={() => act(rider.uid, action, label)}
-                                            disabled={busy === rider.uid}
-                                            className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-white text-xs font-bold disabled:opacity-40 ${className}`}
-                                        >
-                                            {action === "APPROVE_RIDER" ||
-                                            action === "UNREVOKE_RIDER" ? (
-                                                <Check size={14} />
-                                            ) : (
-                                                <X size={14} />
-                                            )}
-                                            {label}
-                                        </button>
-                                    )
-                                )}
-                            </div>
-                            {expanded === rider.uid && <PilotDetails rider={rider} />}
-                        </div>
-                    ))}
+                        ))}
+                    </div>
                 </div>
-            )}
-        </section>
+
+                {riders === null ? (
+                    <p className="text-gray-400">Loading...</p>
+                ) : shown.length === 0 ? (
+                    <p className="text-gray-500 text-sm">No {filter} pilots.</p>
+                ) : (
+                    <div className="space-y-2">
+                        {shown.map((rider) => (
+                            <div
+                                key={rider.uid}
+                                className="bg-black/30 border border-white/5 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"
+                            >
+                                <button
+                                    onClick={() =>
+                                        setExpanded(expanded === rider.uid ? null : rider.uid)
+                                    }
+                                    className="min-w-0 text-sm space-y-0.5 text-left"
+                                >
+                                    <p className="font-bold text-white flex items-center gap-2">
+                                        {rider.status === "approved" && (
+                                            <span
+                                                title={rider.online ? "Online" : "Offline"}
+                                                className={`w-2 h-2 rounded-full ${rider.online ? "bg-green-400" : "bg-gray-600"}`}
+                                            />
+                                        )}
+                                        {rider.name}
+                                        <span className="font-mono text-xs text-orange-400">
+                                            {riderRef(rider.uid)}
+                                        </span>
+                                        <ChevronDown
+                                            size={14}
+                                            className={`text-gray-500 transition-transform ${expanded === rider.uid ? "rotate-180" : ""}`}
+                                        />
+                                    </p>
+                                    <p className="text-gray-400">
+                                        {rider.phone} · {rider.vehicleNumber} · ID {rider.collegeId}
+                                        {rider.gender && (
+                                            <span className="capitalize"> · {rider.gender}</span>
+                                        )}
+                                    </p>
+                                    <p className="text-xs text-gray-500">{rider.email}</p>
+                                </button>
+                                <div className="flex gap-2">
+                                    <CampusSelect
+                                        value={rider.campusId ?? ""}
+                                        onChange={(campusId) => setCampus(rider.uid, campusId)}
+                                        label={`Campus of ${rider.name}`}
+                                        disabled={busy === rider.uid}
+                                        className="py-1.5"
+                                    />
+                                    {/* Riders approved before the application asked have none. */}
+                                    {!rider.gender && (
+                                        <select
+                                            aria-label={`Gender of ${rider.name}`}
+                                            value=""
+                                            onChange={(e) =>
+                                                setGender(rider.uid, e.target.value as RiderGender)
+                                            }
+                                            disabled={busy === rider.uid}
+                                            className="bg-black/30 border border-orange-500/40 rounded-xl px-2 py-1.5 text-xs text-orange-300"
+                                        >
+                                            <option value="" disabled>
+                                                Set gender
+                                            </option>
+                                            {RIDER_GENDERS.map((g) => (
+                                                <option key={g} value={g} className="capitalize">
+                                                    {g}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+                                    {RIDER_ACTIONS[rider.status]?.map(
+                                        ({ action, label, className }) => (
+                                            <button
+                                                key={action}
+                                                onClick={() =>
+                                                    action === "DELETE_RIDER"
+                                                        ? handleDelete(rider)
+                                                        : act(rider.uid, action, label)
+                                                }
+                                                disabled={busy === rider.uid}
+                                                className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-white text-xs font-bold disabled:opacity-40 ${className}`}
+                                            >
+                                                {action === "DELETE_RIDER" ? (
+                                                    <Trash2 size={14} />
+                                                ) : action === "APPROVE_RIDER" ||
+                                                  action === "UNREVOKE_RIDER" ? (
+                                                    <Check size={14} />
+                                                ) : (
+                                                    <X size={14} />
+                                                )}
+                                                {label}
+                                            </button>
+                                        )
+                                    )}
+                                </div>
+                                {expanded === rider.uid && <PilotDetails rider={rider} />}
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </section>
+
+            <ConfirmModal
+                isOpen={confirmDelete.isOpen}
+                onClose={() => setConfirmDelete({ isOpen: false, rider: null })}
+                onConfirm={confirmDeleteRider}
+                title="Delete Pilot"
+                message={
+                    confirmDelete.rider && (
+                        <>
+                            Are you sure you want to remove{" "}
+                            <strong>{confirmDelete.rider.name}</strong> as a pilot? This will delete
+                            their pilot profile and revoke pilot access. They can still use Pumato
+                            for delivery, grocery, laundry, and other services.
+                        </>
+                    )
+                }
+                confirmLabel="Remove Pilot"
+                cancelLabel="Cancel"
+                isDanger={true}
+            />
+        </>
     );
 }
 

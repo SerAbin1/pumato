@@ -120,6 +120,18 @@ export const manageUsers = onCall<ManageUsersRequest>(async (request) => {
         return { success: true };
     }
 
+    if (action === "DELETE_RIDER") {
+        if (!uid) {
+            throw new HttpsError("invalid-argument", "Missing rider uid for deletion.");
+        }
+        // Delete the rider document from Firestore
+        await db.collection("riders").doc(uid).delete();
+        // Revoke the rider role but preserve other roles (partner, deliveryPartner, etc.)
+        const user = await auth.getUser(uid);
+        await auth.setCustomUserClaims(uid, revokeRole(user.customClaims, "rider"));
+        return { success: true };
+    }
+
     if (action === "LIST_USERS") {
         const listResult = await auth.listUsers(1000);
         const partners: ManagedUser[] = [];

@@ -52,18 +52,17 @@ export const paymentReference = (orderNumber: string | null | undefined): string
     String(orderNumber || "").replace(/[^A-Za-z0-9]/g, "");
 
 /**
- * Builds a `upi://pay` deep link.
+ * Builds the raw UPI payment URI (without the `upi://` scheme prefix).
+ * Use this for QR code generation — the URI is what gets encoded in the QR.
  *
- * @returns the deep link, or null when it couldn't be built safely
+ * @returns the URI string, or null when it couldn't be built safely
  */
-export function buildUpiLink({ vpa, payeeName, amount, orderNumber, note }: UpiLinkParams = {}):
+export function buildUpiUri({ vpa, payeeName, amount, orderNumber, note }: UpiLinkParams = {}):
     | string
     | null {
     if (!isValidVpa(vpa)) return null;
 
     const value = Number(amount);
-    // A zero or negative amount would open the UPI app asking the user to type
-    // their own figure, which is worse than showing no Pay button at all.
     if (!Number.isFinite(value) || value <= 0) return null;
 
     const params = new URLSearchParams({
@@ -77,5 +76,18 @@ export function buildUpiLink({ vpa, payeeName, amount, orderNumber, note }: UpiL
     if (reference) params.set("tr", reference);
     params.set("tn", note || (reference ? `Pumato order ${reference}` : "Pumato order"));
 
-    return `upi://pay?${params.toString()}`;
+    return params.toString();
+}
+
+/**
+ * Builds a `upi://pay` deep link (for opening the UPI app directly).
+ * Kept for any remaining uses; new UI should use the QR code via `buildUpiUri`.
+ *
+ * @returns the deep link, or null when it couldn't be built safely
+ */
+export function buildUpiLink({ vpa, payeeName, amount, orderNumber, note }: UpiLinkParams = {}):
+    | string
+    | null {
+    const uri = buildUpiUri({ vpa, payeeName, amount, orderNumber, note });
+    return uri ? `upi://pay?${uri}` : null;
 }

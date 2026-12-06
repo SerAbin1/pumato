@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, CheckCircle2, IndianRupee } from "lucide-react";
 import toast from "react-hot-toast";
+import { QRCodeSVG } from "qrcode.react";
 
 import {
-    buildUpiLink,
+    buildUpiUri,
     isValidTransactionId,
     normalizeTransactionId,
     paymentReference,
@@ -24,13 +25,10 @@ interface UpiPaymentPanelProps {
 }
 
 /**
- * Pay-by-UPI for one order.
+ * Pay-by-UPI for one order using a dynamic QR code.
  *
- * Paying is an app switch with no way back, so the flow is: invoke the deep
- * link, then watch for the tab regaining focus and ask for the reference at
- * exactly that moment. The prompt is armed only once *this* order's link has
- * actually been invoked — otherwise every incidental tab focus would pop a
- * payment form at people who never started paying.
+ * The QR encodes the UPI URI with amount, payee, and order reference.
+ * User scans with any UPI app → amount pre-filled → pays → pastes transaction ID.
  */
 export default function UpiPaymentPanel({
     order,
@@ -40,32 +38,18 @@ export default function UpiPaymentPanel({
     existingPayment,
 }: UpiPaymentPanelProps) {
     const [payment, setPayment] = useState<Payment | null>(existingPayment || null);
-    const [awaitingPayment, setAwaitingPayment] = useState(false);
     const [transactionId, setTransactionId] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
 
-    const link = buildUpiLink({
+    const uri = buildUpiUri({
         vpa: upiId,
         payeeName: upiPayeeName,
         amount: Number(order.finalTotal),
         orderNumber: order.orderNumber,
     });
 
-    useEffect(() => {
-        if (!awaitingPayment) return;
-
-        const onVisible = () => {
-            if (document.visibilityState !== "visible") return;
-            // Focus after paint, or the input isn't mounted yet to receive it.
-            requestAnimationFrame(() => inputRef.current?.focus());
-        };
-
-        document.addEventListener("visibilitychange", onVisible);
-        return () => document.removeEventListener("visibilitychange", onVisible);
-    }, [awaitingPayment]);
-
-    if (!link) return null;
+    if (!uri) return null;
 
     if (payment) {
         return (
@@ -104,7 +88,6 @@ export default function UpiPaymentPanel({
             };
             await createPayment(record);
             setPayment(record);
-            setAwaitingPayment(false);
         } catch (error) {
             console.error("Failed to record payment:", error);
             // A create-only rule means a second submission lands here rather
@@ -120,24 +103,29 @@ export default function UpiPaymentPanel({
     };
 
     return (
-        <div className="space-y-3">
-            <a
-                href={link}
-                onClick={() => setAwaitingPayment(true)}
-                className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-500 text-white font-black py-3 rounded-xl transition-colors"
-            >
-                <IndianRupee size={16} />
-                Pay ₹{order.finalTotal}
-            </a>
-
-            {awaitingPayment && (
-                <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3">
-                    <label
-                        htmlFor={`utr-${order.id}`}
-                        className="block text-xs font-bold text-gray-300"
-                    >
-                        Paste your UPI transaction ID below.
-                    </label>
+        <div className="space-y-4">
+            <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-4">
+                <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-gray-300">Scan to Pay</p>
+                    <p className="text-xs text-gray-500">₹{order.finalTotal}</p>
+                </div>
+                <div className="flex justify-center">
+                    <div className="bg-white p-4 rounded-lg">
+                        <QRCodeSVG
+                            value={`upi://pay?${uri}`}
+                            size={180}
+                            level="M"
+                            includeMargin={true}
+                        />
+                    </div>
+                </div>
+                <p className="text-[10px] text-gray-500 text-center">
+                    Opens any UPI app (GPay, PhonePe, Paytm, etc.) with amount pre-filled
+                </p>
+                <div className="pt-2 border-t border-white/10">
+                    <p className="text-xs font-bold text-gray-300 mb-2">
+                        After paying, enter the transaction ID:
+                    </p>
                     <input
                         id={`utr-${order.id}`}
                         ref={inputRef}
@@ -148,33 +136,25 @@ export default function UpiPaymentPanel({
                         autoComplete="off"
                         className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder:text-gray-600 focus:outline-none focus:border-orange-500/50"
                     />
-                    <div className="flex gap-2">
-                        <button
-                            onClick={submit}
-                            disabled={submitting || !transactionId.trim()}
-                            className="flex-1 flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition-colors"
-                        >
-                            {submitting ? (
-                                <>
-                                    <Loader2 size={14} className="animate-spin" /> Submitting
-                                </>
-                            ) : (
-                                "Submit"
-                            )}
-                        </button>
-                        <button
-                            onClick={() => setAwaitingPayment(false)}
-                            className="px-4 text-xs font-bold text-gray-400 hover:text-white transition-colors"
-                        >
-                            Later
-                        </button>
-                    </div>
-                    <p className="text-[10px] text-gray-600 leading-relaxed">
+                    <button
+                        onClick={submit}
+                        disabled={submitting || !transactionId.trim()}
+                        className="w-full mt-3 flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition-colors"
+                    >
+                        {submitting ? (
+                            <>
+                                <Loader2 size={14} className="animate-spin" /> Submitting
+                            </>
+                        ) : (
+                            "Submit Transaction ID"
+                        )}
+                    </button>
+                    <p className="text-[10px] text-gray-600 leading-relaxed text-center mt-2">
                         Find it in your UPI app under the payment&apos;s details — it may be called
                         UTR, RRN, or transaction ID.
                     </p>
                 </div>
-            )}
+            </div>
         </div>
     );
 }

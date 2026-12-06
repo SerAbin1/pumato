@@ -4,8 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ImageUp, IndianRupee, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
+import { QRCodeSVG } from "qrcode.react";
 
-import { buildUpiLink, isValidTransactionId, normalizeTransactionId } from "@/lib/upi";
+import { buildUpiUri, isValidTransactionId, normalizeTransactionId } from "@/lib/upi";
 import { flowErrorMessage, sendOrderEvent, uploadPaymentProof } from "@/lib/directOrders";
 import { displayOrderNumber } from "@/lib/formatters";
 import type { LegStatus, Order, Restaurant } from "@/lib/types";
@@ -182,7 +183,7 @@ function PayOrder({
             : undefined;
     const vpa = restaurant ? restaurant.upiId : pumatoUpiId;
     const payeeName = restaurant ? restaurant.upiPayeeName || restaurant.name : pumatoPayeeName;
-    const link = buildUpiLink({
+    const uri = buildUpiUri({
         vpa,
         payeeName,
         amount: order.finalTotal,
@@ -230,71 +231,89 @@ function PayOrder({
         }
     };
 
+    if (!uri) {
+        return (
+            <div className="space-y-3">
+                {order.payment?.status === "rejected" && (
+                    <div className="bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-sm text-red-200">
+                        We couldn&apos;t verify your last payment (reference{" "}
+                        {order.payment.transactionId}). Please pay again or chat with us below.
+                    </div>
+                )}
+                <p className="text-xs text-red-300">
+                    UPI details are missing for this payment. Chat with us below.
+                </p>
+            </div>
+        );
+    }
+
     return (
-        <div className="space-y-3">
+        <div className="space-y-4">
             {order.payment?.status === "rejected" && (
                 <div className="bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-sm text-red-200">
                     We couldn&apos;t verify your last payment (reference{" "}
                     {order.payment.transactionId}). Please pay again or chat with us below.
                 </div>
             )}
-            <p className="text-xs text-gray-400">
-                Everything is confirmed. Pay{" "}
-                <span className="font-bold text-white">{payeeName || "Pumato"}</span> to get your
-                order started.
-            </p>
-            {link ? (
-                <a
-                    href={link}
-                    className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-500 text-white font-black py-3 rounded-xl transition-colors"
-                >
-                    <IndianRupee size={16} />
-                    Pay ₹{order.finalTotal}
-                </a>
-            ) : (
-                <p className="text-xs text-red-300">
-                    UPI details are missing for this payment. Chat with us below.
+            <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-4">
+                <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-gray-300">Scan to Pay</p>
+                    <p className="text-xs text-gray-500">₹{order.finalTotal}</p>
+                </div>
+                <p className="text-xs text-gray-400">
+                    Pay <span className="font-bold text-white">{payeeName || "Pumato"}</span> to get
+                    your order started.
                 </p>
-            )}
-            <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3">
-                <label
-                    htmlFor={`utr-${order.id}`}
-                    className="block text-xs font-bold text-gray-300"
-                >
-                    After paying, add the UPI transaction ID and a screenshot.
-                </label>
-                <input
-                    id={`utr-${order.id}`}
-                    value={transactionId}
-                    onChange={(e) => setTransactionId(e.target.value)}
-                    placeholder="e.g. 412345678901"
-                    autoComplete="off"
-                    className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder:text-gray-600 focus:outline-none focus:border-orange-500/50"
-                />
-                <label className="flex items-center gap-2 cursor-pointer bg-black/40 border border-dashed border-white/20 rounded-lg px-3 py-2.5 text-sm text-gray-300 hover:border-orange-500/50">
-                    <ImageUp size={16} className="shrink-0" />
-                    <span className="truncate">
-                        {file ? file.name : "Choose payment screenshot"}
-                    </span>
+                <div className="flex justify-center">
+                    <div className="bg-white p-4 rounded-lg">
+                        <QRCodeSVG
+                            value={`upi://pay?${uri}`}
+                            size={180}
+                            level="M"
+                            includeMargin={true}
+                        />
+                    </div>
+                </div>
+                <p className="text-[10px] text-gray-500 text-center">
+                    Opens any UPI app (GPay, PhonePe, Paytm, etc.) with amount pre-filled
+                </p>
+                <div className="pt-2 border-t border-white/10">
+                    <p className="text-xs font-bold text-gray-300 mb-2">
+                        After paying, enter the transaction ID and upload a screenshot:
+                    </p>
                     <input
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        onChange={(e) => setFile(e.target.files?.[0] || null)}
+                        id={`utr-${order.id}`}
+                        value={transactionId}
+                        onChange={(e) => setTransactionId(e.target.value)}
+                        placeholder="e.g. 412345678901"
+                        autoComplete="off"
+                        className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2.5 text-sm text-white placeholder:text-gray-600 focus:outline-none focus:border-orange-500/50"
                     />
-                </label>
-                <button
-                    onClick={submit}
-                    disabled={submitting || !transactionId.trim() || !file}
-                    className="w-full flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition-colors"
-                >
-                    {submitting && <Loader2 size={14} className="animate-spin" />}
-                    Submit payment
-                </button>
-                <p className="text-[10px] text-gray-600 leading-relaxed">
-                    Find the ID in your UPI app under the payment&apos;s details. It may be called
-                    UTR, RRN, or transaction ID.
-                </p>
+                    <label className="flex items-center gap-2 cursor-pointer bg-black/40 border border-dashed border-white/20 rounded-lg px-3 py-2.5 text-sm text-gray-300 hover:border-orange-500/50 mt-3">
+                        <ImageUp size={16} className="shrink-0" />
+                        <span className="truncate">
+                            {file ? file.name : "Choose payment screenshot"}
+                        </span>
+                        <input
+                            type="file"
+                            accept="image/*"
+                            className="sr-only"
+                            onChange={(e) => setFile(e.target.files?.[0] || null)}
+                        />
+                    </label>
+                    <button
+                        onClick={submit}
+                        disabled={submitting || !transactionId.trim() || !file}
+                        className="w-full mt-3 flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition-colors"
+                    >
+                        {submitting && <Loader2 size={14} className="animate-spin" />}
+                        Submit payment
+                    </button>
+                    <p className="text-[10px] text-gray-600 leading-relaxed text-center mt-2">
+                        Find the ID in your UPI app under the payment&apos;s details. It may be
+                        called UTR, RRN, or transaction ID.
+                    </p>
+                </div>
             </div>
         </div>
     );

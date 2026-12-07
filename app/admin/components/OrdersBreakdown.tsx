@@ -17,7 +17,13 @@ function toDate(v: unknown): Date | null {
 }
 
 export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
-    const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+    const [date, setDate] = useState(() => {
+        const d = new Date();
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const dd = String(d.getDate()).padStart(2, "0");
+        return `${yyyy}-${mm}-${dd}`;
+    });
     const [dateText, setDateText] = useState(() => {
         const d = new Date();
         const dd = String(d.getDate()).padStart(2, "0");
@@ -27,7 +33,7 @@ export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
     });
 
     const dayOrders = useMemo(() => {
-        const d = new Date(date);
+        const d = new Date(date + "T00:00:00");
         return orders.filter((o) => {
             const c = toDate(o.createdAt) ?? toDate(o.deliveredAt) ?? toDate(o.updatedAt);
             return c ? isSameDay(c, d) : false;
@@ -51,7 +57,10 @@ export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
         let delivery = 0;
         for (const o of sorted) {
             total += o.finalTotal || o.total || 0;
-            restaurantPayout += (o.total || 0) - (o.deliveryCharge || 0);
+            restaurantPayout += Math.max(
+                0,
+                (o.finalTotal || o.total || 0) - (o.deliveryCharge || 0)
+            );
             delivery += o.deliveryCharge || 0;
         }
         return { count, total, restaurantPayout, delivery };
@@ -137,10 +146,74 @@ export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
                                 </div>
                             </button>
                             {expanded === order.id && (
-                                <div className="border-t border-white/5 p-4 space-y-2 text-sm text-gray-300">
-                                    <pre className="text-xs text-gray-400 whitespace-pre-wrap break-all">
-                                        {JSON.stringify(order, null, 2)}
-                                    </pre>
+                                <div className="border-t border-white/5 p-4 space-y-3 text-sm text-gray-300">
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <div>
+                                            <span className="text-gray-500">Status:</span>{" "}
+                                            {order.status}
+                                        </div>
+                                        <div>
+                                            <span className="text-gray-500">Campus:</span>{" "}
+                                            {order.campus}
+                                        </div>
+                                        {order.address && (
+                                            <div className="col-span-2">
+                                                <span className="text-gray-500">Address:</span>{" "}
+                                                {order.address}
+                                            </div>
+                                        )}
+                                        {order.phone && (
+                                            <div>
+                                                <span className="text-gray-500">Phone:</span>{" "}
+                                                {order.phone}
+                                            </div>
+                                        )}
+                                        {order.name && (
+                                            <div>
+                                                <span className="text-gray-500">Name:</span>{" "}
+                                                {order.name}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="space-y-1">
+                                        {order.items?.map((item, idx) => (
+                                            <div key={idx} className="flex justify-between text-xs">
+                                                <span>
+                                                    {item.quantity}× {item.name}{" "}
+                                                    {item.variant?.name
+                                                        ? `(${item.variant.name})`
+                                                        : ""}
+                                                </span>
+                                                <span>₹{item.price}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div className="border-t border-white/5 pt-2 space-y-1">
+                                        <div className="flex justify-between">
+                                            <span>Subtotal</span>
+                                            <span>₹{order.total}</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                            <span>Delivery charge</span>
+                                            <span>₹{order.deliveryCharge}</span>
+                                        </div>
+                                        {order.discount ? (
+                                            <div className="flex justify-between">
+                                                <span>Discount</span>
+                                                <span>-₹{order.discount}</span>
+                                            </div>
+                                        ) : null}
+                                        {order.couponCode ? (
+                                            <div className="flex justify-between">
+                                                <span>Coupon</span>
+                                                <span>{order.couponCode}</span>
+                                            </div>
+                                        ) : null}
+                                        <div className="flex justify-between font-bold text-white">
+                                            <span>Total</span>
+                                            <span>₹{order.finalTotal}</span>
+                                        </div>
+                                    </div>
                                 </div>
                             )}
                         </div>

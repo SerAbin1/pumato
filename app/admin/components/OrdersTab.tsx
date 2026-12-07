@@ -564,9 +564,16 @@ export default function OrdersTab({
         return map;
     }, [liveOrders, liveInProgressOrders, duplicatePhones]);
 
+    const todayStr = new Date().toDateString();
+    const isToday = (o: Order) => {
+        const c =
+            (o.createdAt as { toDate?: () => Date } | undefined)?.toDate?.() ??
+            (o.createdAt instanceof Date ? o.createdAt : null);
+        return !!c && c.toDateString() === todayStr;
+    };
     const tabCounts = {
         inapp: directOrders.length + preOrders.length,
-        breakdown: [...orders, ...inProgressOrders, ...pastOrders].length,
+        breakdown: [...orders, ...inProgressOrders, ...pastOrders].filter(isToday).length,
     };
 
     if (loading) {

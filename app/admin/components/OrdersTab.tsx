@@ -487,7 +487,7 @@ export default function OrdersTab({
     loading: boolean;
     user: FirebaseUser | null;
 }) {
-    const [subTab, setSubTab] = useState("pending");
+    const [subTab, setSubTab] = useState("inapp");
 
     // Pre-orders (any order carrying a deliverySlot, campus- or restaurant-level) live
     // only in their own tab — pulled out of Pending/In Progress/Past entirely so those

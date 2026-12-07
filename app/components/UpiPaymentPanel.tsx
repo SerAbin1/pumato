@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, CheckCircle2, IndianRupee } from "lucide-react";
 import toast from "react-hot-toast";
-import { QRCodeSVG } from "qrcode.react";
+import UpiQrCode from "./UpiQrCode";
 
 import {
     buildUpiUri,
@@ -110,14 +110,7 @@ export default function UpiPaymentPanel({
                     <p className="text-xs text-gray-500">₹{order.finalTotal}</p>
                 </div>
                 <div className="flex justify-center">
-                    <div className="bg-white p-4 rounded-lg">
-                        <QRCodeSVG
-                            value={`upi://pay?${uri}`}
-                            size={180}
-                            level="M"
-                            includeMargin={true}
-                        />
-                    </div>
+                    <UpiQrCode uri={uri} />
                 </div>
                 <p className="text-[10px] text-gray-500 text-center">
                     Opens any UPI app (GPay, PhonePe, Paytm, etc.) with amount pre-filled

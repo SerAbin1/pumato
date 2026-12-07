@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ImageUp, IndianRupee, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
-import { QRCodeSVG } from "qrcode.react";
+import UpiQrCode from "../../components/UpiQrCode";
 
 import { buildUpiUri, isValidTransactionId, normalizeTransactionId } from "@/lib/upi";
 import { flowErrorMessage, sendOrderEvent, uploadPaymentProof } from "@/lib/directOrders";
@@ -265,14 +265,7 @@ function PayOrder({
                     your order started.
                 </p>
                 <div className="flex justify-center">
-                    <div className="bg-white p-4 rounded-lg">
-                        <QRCodeSVG
-                            value={`upi://pay?${uri}`}
-                            size={180}
-                            level="M"
-                            includeMargin={true}
-                        />
-                    </div>
+                    <UpiQrCode uri={uri} />
                 </div>
                 <p className="text-[10px] text-gray-500 text-center">
                     Opens any UPI app (GPay, PhonePe, Paytm, etc.) with amount pre-filled

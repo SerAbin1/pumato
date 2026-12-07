@@ -158,7 +158,7 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
 
                 <div className="flex items-center justify-between text-sm border-t border-white/5 pt-3">
                     <span className="text-gray-500">
-                        {collectorName ? `Paid to ${collectorName}` : "Not yet payable"}
+                        {collectorName ? `Payment to ${collectorName}` : "Not yet payable"}
                     </span>
                     <span className="font-black text-white">₹{order.finalTotal}</span>
                 </div>

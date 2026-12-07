@@ -31,7 +31,7 @@ service firebase.storage {
       }
       allow create: if request.auth != null
                     && order().userId == request.auth.uid
-                    && order().status == 'awaiting_payment'
+                    && (order().status == 'awaiting_payment' || order().status == 'payment_submitted')
                     && request.resource.size < 5 * 1024 * 1024
                     && request.resource.contentType.matches('image/.*');
       allow read: if request.auth != null

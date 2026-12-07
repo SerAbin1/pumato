@@ -10,7 +10,6 @@ import toast from "react-hot-toast";
 import Navbar from "../components/Navbar";
 import { useUserAuth } from "@/app/context/UserAuthContext";
 import { useCart } from "@/app/context/CartContext";
-import UpiPaymentPanel from "../components/UpiPaymentPanel";
 import DirectOrderPanel from "./components/DirectOrderPanel";
 import { fetchPayment, subscribeUserOrders } from "@/lib/repositories";
 import type { fetchUserOrders } from "@/lib/repositories";
@@ -66,23 +65,10 @@ interface OrderCardProps {
     upiPayeeName: string;
     payment?: Payment;
     restaurants: Restaurant[];
-    supportNumber: string;
 }
 
-function OrderCard({
-    order,
-    user,
-    upiId,
-    upiPayeeName,
-    payment,
-    restaurants,
-    supportNumber,
-}: OrderCardProps) {
+function OrderCard({ order, user, upiId, upiPayeeName, payment, restaurants }: OrderCardProps) {
     const style = STATUS_STYLES[order.status] || STATUS_STYLES.placed;
-    const direct = isDirectOrder(order);
-    // Nothing to pay on an order that's been cancelled. In-app orders are paid
-    // only once every restaurant has confirmed, through their own panel.
-    const payable = order.status !== "cancelled" && !direct;
 
     return (
         <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
@@ -139,22 +125,13 @@ function OrderCard({
                     <span className="font-black text-white">₹{order.finalTotal}</span>
                 </div>
 
-                {direct && order.status !== "cancelled" && order.status !== "delivered" && (
+                {order.status !== "cancelled" && order.status !== "delivered" && (
                     <DirectOrderPanel
                         order={order}
                         restaurants={restaurants}
                         pumatoUpiId={upiId}
                         pumatoPayeeName={upiPayeeName}
-                        supportNumber={supportNumber}
-                    />
-                )}
-
-                {payable && (
-                    <UpiPaymentPanel
-                        order={order}
                         user={user}
-                        upiId={upiId}
-                        upiPayeeName={upiPayeeName}
                         existingPayment={payment}
                     />
                 )}
@@ -172,7 +149,6 @@ export default function OrdersPage() {
         upiId,
         upiPayeeName,
         restaurants: allRestaurants,
-        foodDeliveryNumber,
     } = useCart();
 
     const [orders, setOrders] = useState<UserOrder[]>([]);
@@ -429,7 +405,6 @@ export default function OrdersPage() {
                                     upiPayeeName={upiPayeeName}
                                     payment={payments[order.id]}
                                     restaurants={allRestaurants}
-                                    supportNumber={foodDeliveryNumber}
                                 />
                             ))}
                         </div>
@@ -451,7 +426,6 @@ export default function OrdersPage() {
                                     upiPayeeName={upiPayeeName}
                                     payment={payments[order.id]}
                                     restaurants={allRestaurants}
-                                    supportNumber={foodDeliveryNumber}
                                 />
                             ))}
                         </div>

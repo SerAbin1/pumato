@@ -398,6 +398,15 @@ export function applyEvent(
     let payment = order.payment;
     switch (event.type) {
         case "confirm":
+            // TEMPORARY TESTING ONLY: admin may confirm pending legs on behalf of
+            // restaurants so orders can progress without a restaurant login.
+            // PUMATO IS THE ONLY PAYEE DURING TESTING. REMOVE THIS BEFORE PROD.
+            if (actor.role === "admin") {
+                const pendingIds = Object.keys(legs).filter((id) => legs[id].status === "pending");
+                if (pendingIds.length === 0) throw new OrderFlowError("invalid_transition");
+                for (const id of pendingIds) legs[id] = { status: "confirmed" };
+                break;
+            }
             legs[ownLeg(order, actor, "pending")] = { status: "confirmed" };
             break;
         case "mark_unavailable":

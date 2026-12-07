@@ -54,6 +54,7 @@ export default function DirectOrdersList({ orders }: { orders: Order[] }) {
 function DirectOrderAdminCard({ order }: { order: Order }) {
     const [busy, setBusy] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState(false);
+    const [confirmConfirm, setConfirmConfirm] = useState(false);
 
     const legs = Object.entries(order.legs || {});
     const collector = order.paymentCollector;
@@ -206,6 +207,20 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
                             </button>
                         </>
                     )}
+                    {order.status === "awaiting_restaurants" && (
+                        <button
+                            disabled={busy}
+                            onClick={() => setConfirmConfirm(true)}
+                            className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-2"
+                        >
+                            {busy ? (
+                                <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                                <Check size={14} />
+                            )}
+                            Confirm order
+                        </button>
+                    )}
                     {!FINISHED.includes(order.status) && (
                         <button
                             disabled={busy}
@@ -218,6 +233,18 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
                 </div>
             </div>
 
+            <ConfirmModal
+                isOpen={confirmConfirm}
+                onClose={() => setConfirmConfirm(false)}
+                onConfirm={() => {
+                    setConfirmConfirm(false);
+                    void act({ type: "confirm" }, "Order confirmed");
+                }}
+                title="Confirm this order as admin?"
+                message="Confirming is normally done by each restaurant. This will mark all restaurants in the order as having confirmed. Are you sure?"
+                confirmLabel="Confirm order"
+                cancelLabel="Keep waiting"
+            />
             <ConfirmModal
                 isOpen={confirmCancel}
                 onClose={() => setConfirmCancel(false)}

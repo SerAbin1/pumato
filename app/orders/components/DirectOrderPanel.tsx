@@ -268,7 +268,7 @@ function PayOrder({
                     <UpiQrCode uri={uri} />
                 </div>
                 <p className="text-[10px] text-gray-500 text-center">
-                    Opens any UPI app (GPay, PhonePe, Paytm, etc.) with amount pre-filled
+                    Scan &amp; pay with any UPI app
                 </p>
                 <div className="pt-2 border-t border-white/10">
                     <p className="text-xs font-bold text-gray-300 mb-2">

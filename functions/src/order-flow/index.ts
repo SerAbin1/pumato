@@ -423,7 +423,13 @@ export function applyEvent(
             for (const id of Object.keys(legs)) legs[id] = { status: "dropped" };
             break;
         case "mark_ready":
-            legs[ownLeg(order, actor, "paid")] = { status: "ready" };
+            if (actor.role === "admin") {
+                for (const id of activeLegIds(legs)) {
+                    if (legs[id]?.status === "paid") legs[id] = { ...legs[id], status: "ready" };
+                }
+            } else {
+                legs[ownLeg(order, actor, "paid")] = { status: "ready" };
+            }
             break;
         case "submit_payment":
             assertCustomer(order, actor);

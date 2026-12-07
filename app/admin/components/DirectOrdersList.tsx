@@ -248,6 +248,20 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
                             Confirm order
                         </button>
                     )}
+                    {order.status === "paid" && (
+                        <button
+                            disabled={busy}
+                            onClick={() => act({ type: "mark_ready" }, "Marked ready for delivery")}
+                            className="flex-1 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-2"
+                        >
+                            {busy ? (
+                                <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                                <Check size={14} />
+                            )}
+                            Mark ready
+                        </button>
+                    )}
                     {!FINISHED.includes(order.status) && (
                         <button
                             disabled={busy}

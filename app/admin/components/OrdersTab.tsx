@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { serverTimestamp } from "firebase/firestore";
 import { updateOrder } from "@/lib/repositories";
 import DirectOrdersList from "./DirectOrdersList";
+import OrdersBreakdown from "./OrdersBreakdown";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     Check,
@@ -26,11 +27,8 @@ import type { DateLike } from "@/lib/dateUtils";
 import type { Order } from "@/lib/types";
 
 const SUB_TABS = [
-    { id: "pending", label: "Pending" },
-    { id: "inprogress", label: "In Progress" },
-    { id: "past", label: "Picked Up / Done" },
-    { id: "preorders", label: "Pre-orders" },
     { id: "inapp", label: "In-app" },
+    { id: "breakdown", label: "Orders Breakdown" },
 ] as const;
 
 const isPreOrder = (order: Order) => !!order.deliverySlot;
@@ -394,6 +392,73 @@ function OrderCard({
     );
 }
 
+function HistoryOrderCard({ order }: { order: Order }) {
+    const [expanded, setExpanded] = useState(false);
+    return (
+        <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
+            <button
+                onClick={() => setExpanded((v) => !v)}
+                className="w-full text-left p-4 flex items-center justify-between gap-4"
+            >
+                <div>
+                    <span className="text-xs font-black tracking-widest text-white">
+                        {displayOrderNumber(order)}
+                    </span>
+                    <span className="ml-3 text-xs text-gray-400">{order.name}</span>
+                </div>
+                <div className="text-right">
+                    <p className="text-lg font-black text-white">
+                        ₹{order.finalTotal || order.total}
+                    </p>
+                    <p className="text-[10px] text-gray-500">
+                        {expanded ? "Hide" : "Show"} details
+                    </p>
+                </div>
+            </button>
+            {expanded && (
+                <div className="border-t border-white/5 p-4 space-y-2 text-sm text-gray-300">
+                    <div className="flex justify-between">
+                        <span>Subtotal</span>
+                        <span>₹{order.total}</span>
+                    </div>
+                    <div className="flex justify-between">
+                        <span>Delivery charge</span>
+                        <span>₹{order.deliveryCharge}</span>
+                    </div>
+                    {order.discount ? (
+                        <div className="flex justify-between">
+                            <span>Discount</span>
+                            <span>-₹{order.discount}</span>
+                        </div>
+                    ) : null}
+                    {order.couponCode ? (
+                        <div className="flex justify-between">
+                            <span>Coupon</span>
+                            <span>{order.couponCode}</span>
+                        </div>
+                    ) : null}
+                    <div className="flex justify-between font-bold text-white border-t border-white/5 pt-2">
+                        <span>Total</span>
+                        <span>₹{order.finalTotal}</span>
+                    </div>
+                    <div className="pt-2 text-xs text-gray-400">
+                        {order.campus}
+                        {order.address ? ` · ${order.address}` : ""}
+                    </div>
+                    {order.items?.map((item, idx) => (
+                        <div key={idx} className="flex justify-between text-xs">
+                            <span>
+                                {item.quantity}x {item.name}
+                            </span>
+                            <span>₹{item.price}</span>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function EmptyState({ message }: { message: string }) {
     return (
         <div className="bg-white/5 border border-white/10 rounded-3xl p-16 text-center">
@@ -500,13 +565,8 @@ export default function OrdersTab({
     }, [liveOrders, liveInProgressOrders, duplicatePhones]);
 
     const tabCounts = {
-        pending: liveOrders.length,
-        inprogress: liveInProgressOrders.length,
-        past: livePastOrders.length,
-        preorders: preOrders.length,
-        inapp: directOrders.filter(
-            (o) => !["picked_up", "delivered", "cancelled"].includes(o.status)
-        ).length,
+        inapp: directOrders.length + preOrders.length,
+        breakdown: [...orders, ...inProgressOrders, ...pastOrders].length,
     };
 
     if (loading) {
@@ -536,15 +596,9 @@ export default function OrdersTab({
                         {tabCounts[tab.id] > 0 && (
                             <span
                                 className={`text-[10px] font-black px-1.5 py-0.5 rounded-full ${
-                                    tab.id === "pending"
-                                        ? "bg-orange-500 text-white"
-                                        : tab.id === "inprogress"
-                                          ? "bg-blue-500/20 text-blue-400"
-                                          : tab.id === "preorders"
-                                            ? "bg-cyan-500/20 text-cyan-400"
-                                            : tab.id === "inapp"
-                                              ? "bg-orange-500/20 text-orange-300"
-                                              : "bg-gray-500/20 text-gray-400"
+                                    tab.id === "inapp"
+                                        ? "bg-orange-500/20 text-orange-300"
+                                        : "bg-gray-500/20 text-gray-400"
                                 }`}
                             >
                                 {tabCounts[tab.id]}
@@ -611,7 +665,24 @@ export default function OrdersTab({
                 </div>
             )}
 
-            {subTab === "inapp" && <DirectOrdersList orders={directOrders} />}
+            {subTab === "inapp" && <DirectOrdersList orders={[...directOrders, ...preOrders]} />}
+
+            {subTab === "breakdown" && (
+                <OrdersBreakdown orders={[...orders, ...inProgressOrders, ...pastOrders]} />
+            )}
+
+            {/* History sub-tab — today's completed orders, expandable */}
+            {subTab === "history" && (
+                <div className="grid gap-4">
+                    {livePastOrders.length === 0 ? (
+                        <EmptyState message="No completed orders today yet." />
+                    ) : (
+                        livePastOrders.map((order) => (
+                            <HistoryOrderCard key={order.id} order={order} />
+                        ))
+                    )}
+                </div>
+            )}
 
             {/* Pre-orders sub-tab — flat list across all statuses, soonest slot first */}
             {subTab === "preorders" && (

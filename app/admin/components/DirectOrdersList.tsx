@@ -5,7 +5,8 @@ import { getDownloadURL, ref } from "firebase/storage";
 import { Ban, Check, ExternalLink, Loader2, Phone, Timer, X } from "lucide-react";
 import toast from "react-hot-toast";
 
-import { storage } from "@/lib/firebase";
+import { storage, db } from "@/lib/firebase";
+import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { displayOrderNumber } from "@/lib/formatters";
 import { formatDeliverySlot } from "@/lib/preOrderSlots";
 import { customerStatusLabel } from "@/lib/orderHistory";
@@ -55,6 +56,27 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
     const [busy, setBusy] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState(false);
     const [confirmConfirm, setConfirmConfirm] = useState(false);
+    const [confirmDeliver, setConfirmDeliver] = useState(false);
+    const [delivering, setDelivering] = useState(false);
+
+    const markDelivered = async () => {
+        setDelivering(true);
+        try {
+            await runTransaction(db, async (tx) => {
+                const ref = doc(db, "orders", order.id);
+                const snap = await tx.get(ref);
+                if (!snap.exists()) throw new Error("Order not found");
+                if (snap.data().status !== "picked_up") throw new Error("not_picked_up");
+                tx.update(ref, { status: "delivered", deliveredAt: serverTimestamp() });
+            });
+            toast.success("Order marked as Delivered");
+        } catch {
+            toast.error("Failed to mark delivered");
+        } finally {
+            setDelivering(false);
+            setConfirmDeliver(false);
+        }
+    };
 
     const legs = Object.entries(order.legs || {});
     const collector = order.paymentCollector;
@@ -103,6 +125,11 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
                     <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border text-orange-300 bg-orange-500/10 border-orange-500/20">
                         {customerStatusLabel(order.status)}
                     </span>
+                    {order.deliverySlot && (
+                        <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border text-cyan-400 bg-cyan-500/10 border-cyan-500/20">
+                            PRE-ORDER
+                        </span>
+                    )}
                     {order.deliverySlot && (
                         <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border text-cyan-400 bg-cyan-500/10 border-cyan-500/20 flex items-center gap-1">
                             <Timer size={10} />
@@ -230,6 +257,20 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
                             <Ban size={14} /> Cancel order
                         </button>
                     )}
+                    {order.status === "picked_up" && (
+                        <button
+                            disabled={delivering}
+                            onClick={() => setConfirmDeliver(true)}
+                            className="flex-1 bg-green-600 hover:bg-green-500 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-2"
+                        >
+                            {delivering ? (
+                                <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                                <Check size={14} />
+                            )}
+                            Mark delivered
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -257,6 +298,15 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
                 confirmLabel="Cancel order"
                 cancelLabel="Keep it"
                 isDanger
+            />
+            <ConfirmModal
+                isOpen={confirmDeliver}
+                onClose={() => setConfirmDeliver(false)}
+                onConfirm={markDelivered}
+                title="Mark order as delivered?"
+                message={`${displayOrderNumber(order)} will be marked delivered.`}
+                confirmLabel="Mark delivered"
+                cancelLabel="Cancel"
             />
         </div>
     );

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { AlertTriangle, CheckCircle2, ImageUp, IndianRupee, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import UpiQrCode from "../../components/UpiQrCode";
@@ -174,6 +175,7 @@ function PayOrder({
 }) {
     const [transactionId, setTransactionId] = useState("");
     const [file, setFile] = useState<File | null>(null);
+    const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
     const collector = order.paymentCollector;
@@ -291,9 +293,36 @@ function PayOrder({
                             type="file"
                             accept="image/*"
                             className="sr-only"
-                            onChange={(e) => setFile(e.target.files?.[0] || null)}
+                            onChange={(e) => {
+                                const f = e.target.files?.[0] || null;
+                                setFile(f);
+                                if (previewUrl) URL.revokeObjectURL(previewUrl);
+                                setPreviewUrl(f ? URL.createObjectURL(f) : null);
+                            }}
                         />
                     </label>
+                    {previewUrl && (
+                        <div className="flex flex-col items-center gap-1 mt-2">
+                            <Image
+                                src={previewUrl}
+                                alt="Payment screenshot preview"
+                                width={24}
+                                height={24}
+                                className="w-24 h-24 object-cover bg-black/40 border border-white/20 rounded-lg"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (previewUrl) URL.revokeObjectURL(previewUrl);
+                                    setFile(null);
+                                    setPreviewUrl(null);
+                                }}
+                                className="text-[10px] text-red-400 hover:text-red-300 underline"
+                            >
+                                Remove
+                            </button>
+                        </div>
+                    )}
                     <button
                         onClick={submit}
                         disabled={submitting || !transactionId.trim() || !file}

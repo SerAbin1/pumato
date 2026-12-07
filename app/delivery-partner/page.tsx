@@ -8,7 +8,18 @@ import { runTransaction, doc, serverTimestamp } from "firebase/firestore";
 import { subscribeDeliveryOrders } from "@/lib/repositories";
 import { signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, Truck, MapPin, Package, LogIn, LogOut, Check, Clock, User } from "lucide-react";
+import {
+    Loader2,
+    Truck,
+    MapPin,
+    Package,
+    LogIn,
+    LogOut,
+    Check,
+    Clock,
+    User,
+    Phone,
+} from "lucide-react";
 import toast from "react-hot-toast";
 
 import CountdownTimer from "./components/CountdownTimer";
@@ -369,6 +380,25 @@ export default function DeliveryPartnerPage() {
                                                             ))}
                                                         </div>
                                                     ))}
+                                                </div>
+
+                                                {/* Customer info */}
+                                                <div className="flex items-center gap-3 text-sm text-gray-300 bg-white/5 rounded-xl px-3 py-2">
+                                                    <User
+                                                        size={15}
+                                                        className="text-gray-500 shrink-0"
+                                                    />
+                                                    <span className="font-bold text-white">
+                                                        {order.name}
+                                                    </span>
+                                                    {order.phone && (
+                                                        <a
+                                                            href={`tel:${order.phone}`}
+                                                            className="ml-auto flex items-center gap-1 text-orange-400 hover:text-orange-300 font-bold"
+                                                        >
+                                                            <Phone size={14} /> {order.phone}
+                                                        </a>
+                                                    )}
                                                 </div>
 
                                                 {/* Delivery address */}

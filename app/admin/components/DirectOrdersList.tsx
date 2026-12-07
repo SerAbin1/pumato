@@ -57,6 +57,7 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
     const [confirmCancel, setConfirmCancel] = useState(false);
     const [confirmConfirm, setConfirmConfirm] = useState(false);
     const [confirmDeliver, setConfirmDeliver] = useState(false);
+    const [confirmReady, setConfirmReady] = useState(false);
     const [delivering, setDelivering] = useState(false);
 
     const markDelivered = async () => {
@@ -251,7 +252,7 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
                     {order.status === "paid" && (
                         <button
                             disabled={busy}
-                            onClick={() => act({ type: "mark_ready" }, "Marked ready for delivery")}
+                            onClick={() => setConfirmReady(true)}
                             className="flex-1 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-2"
                         >
                             {busy ? (
@@ -312,6 +313,18 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
                 confirmLabel="Cancel order"
                 cancelLabel="Keep it"
                 isDanger
+            />
+            <ConfirmModal
+                isOpen={confirmReady}
+                onClose={() => setConfirmReady(false)}
+                onConfirm={() => {
+                    setConfirmReady(false);
+                    void act({ type: "mark_ready" }, "Marked ready for delivery");
+                }}
+                title="Mark order as ready?"
+                message={`${displayOrderNumber(order)} will be marked ready for delivery.`}
+                confirmLabel="Mark ready"
+                cancelLabel="Cancel"
             />
             <ConfirmModal
                 isOpen={confirmDeliver}

@@ -573,7 +573,9 @@ export default function OrdersTab({
     };
     const tabCounts = {
         inapp: directOrders.length + preOrders.length,
-        breakdown: [...orders, ...inProgressOrders, ...pastOrders].filter(isToday).length,
+        breakdown: [...orders, ...inProgressOrders, ...pastOrders, ...directOrders].filter(
+            (o) => isToday(o) && o.status === "delivered"
+        ).length,
     };
 
     if (loading) {
@@ -675,7 +677,9 @@ export default function OrdersTab({
             {subTab === "inapp" && <DirectOrdersList orders={[...directOrders, ...preOrders]} />}
 
             {subTab === "breakdown" && (
-                <OrdersBreakdown orders={[...orders, ...inProgressOrders, ...pastOrders]} />
+                <OrdersBreakdown
+                    orders={[...orders, ...inProgressOrders, ...pastOrders, ...directOrders]}
+                />
             )}
 
             {/* History sub-tab — today's completed orders, expandable */}

@@ -36,10 +36,12 @@ export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
 
     const dayOrders = useMemo(() => {
         const d = new Date(date + "T00:00:00");
-        return orders.filter((o) => {
-            const c = toDate(o.createdAt) ?? toDate(o.deliveredAt) ?? toDate(o.updatedAt);
-            return c ? isSameDay(c, d) : false;
-        });
+        return orders
+            .filter((o) => {
+                const c = toDate(o.createdAt) ?? toDate(o.deliveredAt) ?? toDate(o.updatedAt);
+                return c ? isSameDay(c, d) : false;
+            })
+            .filter((o) => o.status === "delivered");
     }, [orders, date]);
 
     const restaurantFiltered = useMemo(() => {
@@ -113,6 +115,25 @@ export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
                     onChange={(v) => setRestaurantQuery(v === "__all__" ? "" : String(v))}
                     placeholder="Filter by restaurant"
                 />
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+                    <p className="text-xs text-gray-400">Total orders</p>
+                    <p className="text-2xl font-black text-white">{summary.count}</p>
+                </div>
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+                    <p className="text-xs text-gray-400">Total amount</p>
+                    <p className="text-2xl font-black text-white">₹{summary.total}</p>
+                </div>
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+                    <p className="text-xs text-gray-400">Pay to restaurants</p>
+                    <p className="text-2xl font-black text-white">₹{summary.restaurantPayout}</p>
+                </div>
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+                    <p className="text-xs text-gray-400">Delivery charge</p>
+                    <p className="text-2xl font-black text-white">₹{summary.delivery}</p>
+                </div>
             </div>
 
             <div className="grid gap-3">

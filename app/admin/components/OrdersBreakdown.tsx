@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import { formatTime } from "@/lib/dateUtils";
 import { displayOrderNumber } from "@/lib/formatters";
 import type { Order } from "@/lib/types";
+import CustomSelect from "@/app/components/CustomSelect";
 
 function isSameDay(a: Date, b: Date) {
     return a.toDateString() === b.toDateString();
@@ -17,6 +18,7 @@ function toDate(v: unknown): Date | null {
 }
 
 export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
+    const [restaurantQuery, setRestaurantQuery] = useState("");
     const [date, setDate] = useState(() => {
         const d = new Date();
         const yyyy = d.getFullYear();
@@ -40,14 +42,19 @@ export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
         });
     }, [orders, date]);
 
+    const restaurantFiltered = useMemo(() => {
+        if (!restaurantQuery.trim()) return dayOrders;
+        return dayOrders.filter((o) => o.items?.some((i) => i.restaurantName === restaurantQuery));
+    }, [dayOrders, restaurantQuery]);
+
     const sorted = useMemo(
         () =>
-            [...dayOrders].sort((a, b) => {
+            [...restaurantFiltered].sort((a, b) => {
                 const da = toDate(a.deliveredAt) ?? toDate(a.updatedAt) ?? toDate(a.createdAt);
                 const db = toDate(b.deliveredAt) ?? toDate(b.updatedAt) ?? toDate(b.createdAt);
                 return (db?.getTime() ?? 0) - (da?.getTime() ?? 0);
             }),
-        [dayOrders]
+        [restaurantFiltered]
     );
 
     const summary = useMemo(() => {
@@ -87,25 +94,25 @@ export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
                     }}
                     className="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white text-sm"
                 />
-            </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
-                    <p className="text-xs text-gray-400">Total orders</p>
-                    <p className="text-2xl font-black text-white">{summary.count}</p>
-                </div>
-                <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
-                    <p className="text-xs text-gray-400">Total amount</p>
-                    <p className="text-2xl font-black text-white">₹{summary.total}</p>
-                </div>
-                <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
-                    <p className="text-xs text-gray-400">Pay to restaurants</p>
-                    <p className="text-2xl font-black text-white">₹{summary.restaurantPayout}</p>
-                </div>
-                <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
-                    <p className="text-xs text-gray-400">Delivery charge</p>
-                    <p className="text-2xl font-black text-white">₹{summary.delivery}</p>
-                </div>
+                <CustomSelect
+                    options={[
+                        { value: "__all__", label: "All restaurants" },
+                        ...[
+                            ...new Set(
+                                dayOrders.flatMap(
+                                    (o) =>
+                                        o.items
+                                            ?.map((i) => i.restaurantName)
+                                            .filter(Boolean) as string[]
+                                )
+                            ),
+                        ].map((n) => ({ value: n, label: n })),
+                    ]}
+                    value={restaurantQuery || "__all__"}
+                    onChange={(v) => setRestaurantQuery(v === "__all__" ? "" : String(v))}
+                    placeholder="Filter by restaurant"
+                />
             </div>
 
             <div className="grid gap-3">

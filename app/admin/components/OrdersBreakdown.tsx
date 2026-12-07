@@ -177,10 +177,6 @@ export default function OrdersBreakdown({ orders }: { orders: Order[] }) {
                                 <div className="border-t border-white/5 p-4 space-y-3 text-sm text-gray-300">
                                     <div className="grid grid-cols-2 gap-2">
                                         <div>
-                                            <span className="text-gray-500">Status:</span>{" "}
-                                            {order.status}
-                                        </div>
-                                        <div>
                                             <span className="text-gray-500">Campus:</span>{" "}
                                             {order.campus}
                                         </div>

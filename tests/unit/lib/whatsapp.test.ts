@@ -3,6 +3,7 @@
 import { describe, it, expect } from "vite-plus/test";
 import {
     formatWhatsAppMessage,
+    formatOrderHelpMessage,
     formatMarketplaceRequestMessage,
     formatMarketplaceOfferMessage,
 } from "../../../lib/whatsapp";
@@ -97,5 +98,65 @@ describe("formatWhatsAppMessage with variants and addons", () => {
         ];
         const decoded = decodeURIComponent(formatWhatsAppMessage(cartItems, userDetails, totals));
         expect(decoded).toContain("Plain Rice x 1 - ₹80");
+    });
+});
+
+describe("formatOrderHelpMessage", () => {
+    const order = {
+        orderNumber: "ORD-0423",
+        status: "delivered",
+        items: [
+            {
+                name: "Chicken Biryani",
+                quantity: 2,
+                restaurantName: "Spice Hub",
+                variant: { name: "Full" },
+                addons: [{ name: "Raita" }],
+            },
+            { name: "Coke", quantity: 1, restaurantName: "Spice Hub" },
+        ],
+        finalTotal: 640,
+        campus: "PU",
+        address: "Hostel A, Room 12",
+        deliverySlot: {
+            source: "restaurant" as const,
+            date: "2026-08-30",
+            start: "12:00",
+            end: "13:00",
+        },
+    };
+
+    it("includes the order number and a customer-friendly status", () => {
+        const decoded = decodeURIComponent(formatOrderHelpMessage(order));
+        expect(decoded).toContain("ORD-0423");
+        expect(decoded).toContain("Delivered");
+    });
+
+    it("lists every item with its quantity, variant, addons and restaurant", () => {
+        const decoded = decodeURIComponent(formatOrderHelpMessage(order));
+        expect(decoded).toContain("Chicken Biryani (Full) + Raita x 2");
+        expect(decoded).toContain("Spice Hub");
+        expect(decoded).toContain("Coke x 1");
+    });
+
+    it("includes the total, campus, address and delivery slot", () => {
+        const decoded = decodeURIComponent(formatOrderHelpMessage(order));
+        expect(decoded).toContain("₹640");
+        expect(decoded).toContain("PU");
+        expect(decoded).toContain("Hostel A, Room 12");
+        expect(decoded).toContain("12:00");
+    });
+
+    it("falls back to the short doc-id form for orders without a number", () => {
+        const decoded = decodeURIComponent(
+            formatOrderHelpMessage({ ...order, orderNumber: undefined, id: "abcdef123456" })
+        );
+        expect(decoded).toContain("#123456");
+    });
+
+    it("returns a URL-encoded string", () => {
+        const message = formatOrderHelpMessage(order);
+        expect(message).not.toContain("\n");
+        expect(message).toBe(encodeURIComponent(decodeURIComponent(message)));
     });
 });

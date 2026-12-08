@@ -4,7 +4,15 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, Loader2, Package, RotateCcw, ShoppingBag, X } from "lucide-react";
+import {
+    ArrowLeft,
+    Loader2,
+    MessageCircle,
+    Package,
+    RotateCcw,
+    ShoppingBag,
+    X,
+} from "lucide-react";
 import toast from "react-hot-toast";
 
 import Navbar from "../components/Navbar";
@@ -16,6 +24,7 @@ import type { fetchUserOrders } from "@/lib/repositories";
 import { isDirectOrder, sendOrderEvent, flowErrorMessage } from "@/lib/directOrders";
 import { displayOrderNumber } from "@/lib/formatters";
 import { formatDeliverySlot } from "@/lib/preOrderSlots";
+import { formatOrderHelpMessage } from "@/lib/whatsapp";
 import {
     partitionOrders,
     getRecentlyOrderedItems,
@@ -66,9 +75,18 @@ interface OrderCardProps {
     upiPayeeName: string;
     payment?: Payment;
     restaurants: Restaurant[];
+    foodDeliveryNumber: string;
 }
 
-function OrderCard({ order, user, upiId, upiPayeeName, payment, restaurants }: OrderCardProps) {
+function OrderCard({
+    order,
+    user,
+    upiId,
+    upiPayeeName,
+    payment,
+    restaurants,
+    foodDeliveryNumber,
+}: OrderCardProps) {
     const style = STATUS_STYLES[order.status] || STATUS_STYLES.placed;
     const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
 
@@ -134,12 +152,23 @@ function OrderCard({ order, user, upiId, upiPayeeName, payment, restaurants }: O
                     ))}
                 </div>
 
-                <div className="pt-3 border-t border-white/5 flex items-center justify-between">
-                    <span className="text-xs text-gray-500">
+                <div className="pt-3 border-t border-white/5 flex items-center justify-between gap-3">
+                    <span className="text-xs text-gray-500 min-w-0 truncate">
                         {order.campus}
                         {order.address ? ` · ${order.address}` : ""}
                     </span>
-                    <span className="font-black text-white">₹{order.finalTotal}</span>
+                    <div className="flex items-center gap-3 shrink-0">
+                        <span className="font-black text-white">₹{order.finalTotal}</span>
+                        <a
+                            href={`https://wa.me/${foodDeliveryNumber.replace(/\D/g, "")}?text=${formatOrderHelpMessage(order)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-1.5 text-xs font-bold bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 rounded-lg transition-colors"
+                        >
+                            <MessageCircle size={14} />
+                            Help
+                        </a>
+                    </div>
                 </div>
 
                 {isDirectOrder(order) && isPrePaymentOrder(order) && (
@@ -180,6 +209,7 @@ export default function OrdersPage() {
         setIsCartOpen,
         upiId,
         upiPayeeName,
+        foodDeliveryNumber,
         restaurants: allRestaurants,
     } = useCart();
 
@@ -437,6 +467,7 @@ export default function OrdersPage() {
                                     upiPayeeName={upiPayeeName}
                                     payment={payments[order.id]}
                                     restaurants={allRestaurants}
+                                    foodDeliveryNumber={foodDeliveryNumber}
                                 />
                             ))}
                         </div>
@@ -458,6 +489,7 @@ export default function OrdersPage() {
                                     upiPayeeName={upiPayeeName}
                                     payment={payments[order.id]}
                                     restaurants={allRestaurants}
+                                    foodDeliveryNumber={foodDeliveryNumber}
                                 />
                             ))}
                         </div>

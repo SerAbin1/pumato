@@ -1,4 +1,6 @@
 import { formatDeliverySlot } from "@/lib/preOrderSlots";
+import { displayOrderNumber } from "@/lib/formatters";
+import { customerStatusLabel } from "@/lib/orderHistory";
 import type { CartItem, UserDetails } from "@/lib/types";
 
 export interface WhatsAppTotals {
@@ -96,6 +98,68 @@ export const formatWhatsAppMessage = (
         }
         message += `\n🛑Please share the payment screenshot here for confirmation.🛑`;
     }
+
+    return encodeURIComponent(message);
+};
+
+/** What the Help button reads from an order. */
+export interface OrderHelpLine {
+    name: string;
+    quantity: number;
+    restaurantName?: string;
+    variant?: { name?: string | null } | null;
+    addons?: { name: string }[] | null;
+}
+
+export interface OrderHelpOrder {
+    orderNumber?: string;
+    id?: string;
+    status?: string;
+    items?: OrderHelpLine[];
+    finalTotal?: number | string;
+    campus?: string;
+    address?: string;
+    deliverySlot?: WhatsAppTotals["deliverySlot"];
+}
+
+/**
+ * Formats an order into a prefilled support message, so the customer doesn't
+ * have to retype the order details when they reach out on WhatsApp.
+ * @returns URL encoded WhatsApp message string
+ */
+export const formatOrderHelpMessage = (order: OrderHelpOrder): string => {
+    const { campus, address, items = [] } = order;
+
+    let message = `*Order Help Request* 🙋\n\n`;
+    message += `*Order No: ${displayOrderNumber(order)}*\n`;
+    message += `Status: ${customerStatusLabel(order.status)}\n`;
+
+    if (items.length > 0) {
+        message += `\n*Order Details:*\n`;
+        items.forEach((item, index) => {
+            let label = item.name;
+            if (item.variant?.name) label += ` (${item.variant.name})`;
+            if (item.addons && item.addons.length > 0) {
+                label += ` + ${item.addons.map((a) => a.name).join(", ")}`;
+            }
+            message += `${index + 1}. ${label} x ${item.quantity}`;
+            if (item.restaurantName) message += ` - ${item.restaurantName}`;
+            message += `\n`;
+        });
+        message += `\n*Total: ₹${order.finalTotal ?? 0}*\n`;
+    }
+
+    if (campus || address) {
+        message += `\n*Delivery:*\n`;
+        if (campus) message += `Campus: ${campus}\n`;
+        if (address) message += `Address: ${address}\n`;
+    }
+
+    if (order.deliverySlot) {
+        message += `*Delivery Slot: ${formatDeliverySlot(order.deliverySlot)}*\n`;
+    }
+
+    message += `\nPlease help me with this order.`;
 
     return encodeURIComponent(message);
 };

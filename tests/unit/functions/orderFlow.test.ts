@@ -550,13 +550,38 @@ describe("admin handling stuck orders", () => {
         expect(order.status).toBe("cancelled");
     });
 
-    it("refuses cancellation from anyone else", () => {
-        expect(errorCode(() => apply(submitted(), { type: "cancel" }, customer))).toBe(
-            "not_allowed"
-        );
+    it("refuses cancellation from a restaurant", () => {
         expect(errorCode(() => apply(submitted(), { type: "cancel" }, restaurantOf("r1")))).toBe(
             "not_allowed"
         );
+    });
+});
+
+describe("customer self-cancellation", () => {
+    it("lets the owning customer cancel while the restaurant is still deciding", () => {
+        const { order } = apply(placed(BIRYANI), { type: "cancel" }, customer);
+
+        expect(order.status).toBe("cancelled");
+    });
+
+    it("lets the owning customer cancel while waiting to pay", () => {
+        const { order } = apply(readyToPay(), { type: "cancel" }, customer);
+
+        expect(order.status).toBe("cancelled");
+    });
+
+    it("refuses the owning customer to cancel once payment is submitted", () => {
+        expect(errorCode(() => apply(submitted(), { type: "cancel" }, customer))).toBe(
+            "invalid_transition"
+        );
+    });
+
+    it("refuses a customer who does not own the order", () => {
+        expect(
+            errorCode(() =>
+                apply(readyToPay(), { type: "cancel" }, { role: "customer", uid: "u2" })
+            )
+        ).toBe("not_allowed");
     });
 });
 

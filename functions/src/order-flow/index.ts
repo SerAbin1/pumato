@@ -311,6 +311,18 @@ function deriveStatus(legs: Record<string, Leg>, payment?: PaymentProof): Direct
 
 const PRE_PAYMENT: DirectOrderStatus[] = ["awaiting_restaurants", "awaiting_customer", "cancelled"];
 
+/**
+ * Statuses a customer may cancel their own in-app ("direct") order in: while it is
+ * still before payment has been submitted (and verified) — `awaiting_payment` is the
+ * customer's last pre-payment state, since it means the restaurants are confirmed and
+ * the customer hasn't paid yet.
+ */
+const CUSTOMER_CANCELABLE_STATUSES = [
+    "awaiting_restaurants",
+    "awaiting_customer",
+    "awaiting_payment",
+];
+
 const activeLegIds = (legs: Record<string, Leg>) =>
     Object.keys(legs).filter((id) => legs[id].status !== "dropped");
 
@@ -415,13 +427,22 @@ export function applyEvent(
                 outOfStockItems: event.itemIds,
             };
             break;
-        case "cancel":
-            if (actor.role !== "admin") throw new OrderFlowError("not_allowed");
+        case "cancel": {
+            const isSelfCancel = actor.role === "customer" && actor.uid === order.userId;
+            const mayCancel = actor.role === "admin" || isSelfCancel;
+            if (!mayCancel) throw new OrderFlowError("not_allowed");
             if (["picked_up", "delivered", "cancelled"].includes(order.status)) {
+                throw new OrderFlowError("invalid_transition");
+            }
+            // The owning customer may cancel their own order while it is still
+            // pre-payment; once payment is submitted/verified (or the delivery
+            // pipeline took over) the restaurant/admin side owns the cancellation.
+            if (isSelfCancel && !CUSTOMER_CANCELABLE_STATUSES.includes(order.status)) {
                 throw new OrderFlowError("invalid_transition");
             }
             for (const id of Object.keys(legs)) legs[id] = { status: "dropped" };
             break;
+        }
         case "mark_ready":
             if (actor.role === "admin") {
                 for (const id of activeLegIds(legs)) {

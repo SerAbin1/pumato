@@ -10,8 +10,11 @@ import type { CartItem, DeliverySlot, UserDetails } from "@/lib/types";
  * storage and auth and does the I/O.
  */
 
-/** A repeat WhatsApp order from the same phone within this window is held back. */
-export const DUPLICATE_ORDER_WINDOW_MS = 60 * 1000;
+/**
+ * A repeat order from the same phone within this window is held back — whether it
+ * came in through WhatsApp or as an in-app order.
+ */
+export const DUPLICATE_ORDER_WINDOW_MS = 60 * 60 * 1000;
 
 /**
  * Carts made up entirely of Payment Partner restaurants are confirmed and paid
@@ -100,7 +103,9 @@ export function planCheckout(input: CheckoutInput): CheckoutPlan {
 
     if (isDirectFlow && !input.isSignedIn) return { kind: "sign-in" };
 
-    if (!isDirectFlow && isRecentOrderFrom(input.lastOrder, userDetails.phone, input.nowMs)) {
+    // A repeat order from the same phone within the window is held back, in-app or
+    // WhatsApp — the customer shouldn't be able to place the same order twice.
+    if (isRecentOrderFrom(input.lastOrder, userDetails.phone, input.nowMs)) {
         return { kind: "duplicate" };
     }
 

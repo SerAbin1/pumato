@@ -230,23 +230,25 @@ describe("planCheckout — duplicate order guard", () => {
         ...over,
     });
 
-    it("uses a one-minute window", () => {
-        expect(DUPLICATE_ORDER_WINDOW_MS).toBe(60_000);
+    it("uses a one-hour window", () => {
+        expect(DUPLICATE_ORDER_WINDOW_MS).toBe(60 * 60 * 1000);
     });
 
-    it("blocks a WhatsApp order from the same phone within a minute", () => {
+    it("blocks a WhatsApp order from the same phone within the hour", () => {
         expect(planCheckout(input({ lastOrder: recent() }))).toEqual({ kind: "duplicate" });
     });
 
-    it("blocks up to just under a minute", () => {
+    it("blocks up to just under an hour", () => {
         expect(
-            planCheckout(input({ lastOrder: recent({ timestamp: 1_000_000 - 59_999 }) })).kind
+            planCheckout(input({ lastOrder: recent({ timestamp: 1_000_000 - 59 * 60 * 1000 }) }))
+                .kind
         ).toBe("duplicate");
     });
 
-    it("allows the order once a full minute has passed", () => {
+    it("allows the order once a full hour has passed", () => {
         expect(
-            planCheckout(input({ lastOrder: recent({ timestamp: 1_000_000 - 60_000 }) })).kind
+            planCheckout(input({ lastOrder: recent({ timestamp: 1_000_000 - 60 * 60 * 1000 }) }))
+                .kind
         ).toBe("place");
     });
 
@@ -256,9 +258,21 @@ describe("planCheckout — duplicate order guard", () => {
         );
     });
 
-    it("never blocks in-app orders", () => {
+    it("blocks an in-app order from the same phone within the hour", () => {
         expect(
-            planCheckout(input({ isDirectFlow: true, isSignedIn: true, lastOrder: recent() })).kind
+            planCheckout(input({ isDirectFlow: true, isSignedIn: true, lastOrder: recent() }))
+        ).toEqual({ kind: "duplicate" });
+    });
+
+    it("allows an in-app order once a full hour has passed", () => {
+        expect(
+            planCheckout(
+                input({
+                    isDirectFlow: true,
+                    isSignedIn: true,
+                    lastOrder: recent({ timestamp: 1_000_000 - 60 * 60 * 1000 }),
+                })
+            ).kind
         ).toBe("place");
     });
 

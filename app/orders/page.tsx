@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, Loader2, Package, RotateCcw, ShoppingBag } from "lucide-react";
+import { ArrowLeft, Loader2, Package, RotateCcw, ShoppingBag, X } from "lucide-react";
 import toast from "react-hot-toast";
 
 import Navbar from "../components/Navbar";
@@ -13,7 +13,7 @@ import { useCart } from "@/app/context/CartContext";
 import DirectOrderPanel from "./components/DirectOrderPanel";
 import { fetchPayment, subscribeUserOrders } from "@/lib/repositories";
 import type { fetchUserOrders } from "@/lib/repositories";
-import { isDirectOrder } from "@/lib/directOrders";
+import { isDirectOrder, sendOrderEvent, flowErrorMessage } from "@/lib/directOrders";
 import { displayOrderNumber } from "@/lib/formatters";
 import { formatDeliverySlot } from "@/lib/preOrderSlots";
 import {
@@ -22,6 +22,7 @@ import {
     resolveReorderItems,
     customerStatusLabel,
     isActiveOrder,
+    isPrePaymentOrder,
 } from "@/lib/orderHistory";
 import { useFcmToken } from "@/app/hooks/useFcmToken";
 import useFirestore from "@/app/hooks/useFirestore";
@@ -69,6 +70,22 @@ interface OrderCardProps {
 
 function OrderCard({ order, user, upiId, upiPayeeName, payment, restaurants }: OrderCardProps) {
     const style = STATUS_STYLES[order.status] || STATUS_STYLES.placed;
+    const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
+
+    // A customer can cancel their own in-app order before payment is done; the
+    // Cloud Function owns the state transition (customer may cancel pre-payment).
+    const cancelOrder = async () => {
+        if (!isDirectOrder(order)) return;
+        setCancellingOrderId(order.id);
+        try {
+            await sendOrderEvent(order.id, { type: "cancel" });
+            toast.success("Order cancelled.");
+        } catch (err) {
+            toast.error(flowErrorMessage(err));
+        } finally {
+            setCancellingOrderId(null);
+        }
+    };
 
     return (
         <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
@@ -124,6 +141,21 @@ function OrderCard({ order, user, upiId, upiPayeeName, payment, restaurants }: O
                     </span>
                     <span className="font-black text-white">₹{order.finalTotal}</span>
                 </div>
+
+                {isDirectOrder(order) && isPrePaymentOrder(order) && (
+                    <button
+                        onClick={() => void cancelOrder()}
+                        disabled={cancellingOrderId === order.id}
+                        className="w-full bg-red-600/10 hover:bg-red-600/20 disabled:opacity-40 text-red-400 hover:text-red-300 font-bold py-2.5 rounded-xl text-sm transition-all border border-red-500/20 flex items-center justify-center gap-2"
+                    >
+                        {cancellingOrderId === order.id ? (
+                            <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                            <X size={14} />
+                        )}
+                        {cancellingOrderId === order.id ? "Cancelling..." : "Cancel Order"}
+                    </button>
+                )}
 
                 {order.status !== "cancelled" && order.status !== "delivered" && (
                     <DirectOrderPanel

@@ -75,6 +75,29 @@ export const isActiveOrder = (order: OrderLike | null | undefined): boolean =>
     !CLOSED_STATUSES.has(order?.status);
 
 /**
+ * Statuses that mean a customer shouldn't cancel their own order any more: it
+ * went through the payment stage (submitted / verified / paid) or the delivery
+ * pipeline took over (ready for delivery, picked up, delivered), or already ended.
+ * Orders still in their pre-payment states (`placed`, `awaiting_restaurants`,
+ * `awaiting_customer`, `awaiting_payment`, …) remain cancellable by the customer.
+ */
+const NOT_CANCELABLE_STATUSES = [
+    "cancelled",
+    "delivered",
+    "picked_up",
+    "payment_submitted",
+    "paid",
+    "ready_for_delivery",
+];
+
+/** Whether a customer may still cancel their own order: before payment is done. */
+export const isPrePaymentOrder = (order: OrderLike | null | undefined): boolean => {
+    const status = order?.status;
+    if (!status) return false;
+    return !NOT_CANCELABLE_STATUSES.includes(status);
+};
+
+/**
  * Splits history into the orders still in flight and the ones that are done.
  * @param orders - Newest first
  */

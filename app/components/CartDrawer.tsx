@@ -22,14 +22,15 @@ import { useRestaurants } from "../hooks/useCartData";
 import { formatWhatsAppMessage } from "@/lib/whatsapp";
 import { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { flowErrorMessage, submitDirectOrder } from "@/lib/directOrders";
+import { flowErrorMessage, sendOrderEvent, submitDirectOrder } from "@/lib/directOrders";
 import { classifyCheckoutError, isDirectCart, planCheckout } from "@/lib/checkout";
 
 import { serverTimestamp } from "firebase/firestore";
-import { createOrder } from "@/lib/repositories";
+import { createOrder, fetchUserOrders } from "@/lib/repositories";
 import { checkoutCoupon } from "@/lib/functions";
 import { istNow } from "@/lib/ist";
 import { isCheckoutOpen } from "@/lib/serviceStatus";
+import { isPrePaymentOrder } from "@/lib/orderHistory";
 import {
     getSharedPreOrderSlots,
     groupsShareAnyWindow,
@@ -97,6 +98,10 @@ export default function CartDrawer() {
     const [isApplying, setIsApplying] = useState(false);
     const [checkoutError, setCheckoutError] = useState<string | null>(null);
     const [showDuplicateModal, setShowDuplicateModal] = useState(false);
+    const [duplicate, setDuplicate] = useState<{
+        lastOrder: unknown;
+        cancelable: boolean;
+    } | null>(null);
     const [selectedSlot, setSelectedSlot] = useState<SlotOccurrence | null>(null);
     const [pendingSlot, setPendingSlot] = useState<SlotOccurrence | null>(null);
 
@@ -107,6 +112,8 @@ export default function CartDrawer() {
         setCheckoutError(null);
         setSelectedSlot(null);
         setPendingSlot(null);
+        setDuplicate(null);
+        setShowDuplicateModal(false);
     };
 
     // Re-render periodically so pre-order slot occurrences roll over while the drawer stays open.
@@ -260,7 +267,23 @@ export default function CartDrawer() {
         // WhatsApp only; in-app orders are tracked on /orders.
         if (plan.kind === "duplicate") {
             setCheckoutError(null);
+            const last = (lastOrder ?? {}) as { flow?: string; orderId?: string };
+            const cancelable = last.flow !== "direct";
+            setDuplicate({ lastOrder, cancelable });
             setShowDuplicateModal(true);
+            // In-app duplicates point at a real order, so ask the order service
+            // whether it can still be cancelled before payment was done.
+            if (last.flow === "direct" && last.orderId) {
+                void (async () => {
+                    const orders = await fetchUserOrders(authUser?.uid);
+                    const previous = orders.find((o) => o.id === last.orderId);
+                    if (previous) {
+                        setDuplicate((d) =>
+                            d ? { ...d, cancelable: isPrePaymentOrder(previous) } : d
+                        );
+                    }
+                })();
+            }
             return;
         }
 
@@ -317,12 +340,31 @@ export default function CartDrawer() {
             }
 
             if (plan.flow === "direct") {
-                const { orderNumber } = await submitDirectOrder({
+                const { id, orderNumber } = await submitDirectOrder({
                     cartItems,
                     customer,
                     couponCode,
                     deliverySlot: deliverySlotRecord,
                 });
+
+                // Persist last order for duplicate guard
+                try {
+                    localStorage.setItem(
+                        "pumato_last_order",
+                        JSON.stringify({
+                            phone: userDetails.phone,
+                            number: foodDeliveryNumber,
+                            timestamp: Date.now(),
+                            flow: "direct",
+                            orderId: id,
+                            orderNumber,
+                            finalTotal,
+                        })
+                    );
+                } catch (err) {
+                    console.warn("localStorage error (persist last order):", err);
+                }
+
                 clearCart();
                 setIsCartOpen(false);
                 resetCheckoutState();
@@ -430,6 +472,14 @@ export default function CartDrawer() {
                         phone: userDetails.phone,
                         number: foodDeliveryNumber,
                         timestamp: Date.now(),
+                        flow: "whatsapp",
+                        orderNumber,
+                        finalTotal,
+                        items: cartItems.map((item) => ({
+                            name: item.name,
+                            quantity: item.quantity,
+                            restaurantName: item.restaurantName,
+                        })),
                     })
                 );
             } catch (err) {
@@ -474,6 +524,34 @@ export default function CartDrawer() {
         } finally {
             setIsCheckingOut(false);
         }
+    };
+
+    const duplicateLastOrder = (duplicate?.lastOrder ?? null) as {
+        flow?: string;
+        orderId?: string;
+        orderNumber?: string;
+        finalTotal?: number;
+        items?: { name: string; quantity: number; restaurantName?: string }[];
+        number?: string;
+    } | null;
+
+    const handleCancelDuplicate = async () => {
+        const last = duplicateLastOrder;
+        setShowDuplicateModal(false);
+        setDuplicate(null);
+        if (last?.flow === "direct" && last.orderId) {
+            try {
+                await sendOrderEvent(last.orderId, { type: "cancel" });
+                toast.success("Your previous order was cancelled.");
+            } catch (err) {
+                toast.error(flowErrorMessage(err));
+            }
+            return;
+        }
+        const url = `https://wa.me/${last?.number || foodDeliveryNumber}?text=${encodeURIComponent(
+            `I would like to cancel my order${last?.orderNumber ? ` ${last.orderNumber}` : ""}.`
+        )}`;
+        window.location.href = url;
     };
 
     const isFormValid =
@@ -1169,7 +1247,7 @@ export default function CartDrawer() {
 
             {/* Duplicate Order Guard Modal */}
             <AnimatePresence>
-                {showDuplicateModal && (
+                {showDuplicateModal && duplicate && (
                     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
                         <motion.div
                             initial={{ opacity: 0 }}
@@ -1194,24 +1272,58 @@ export default function CartDrawer() {
                                 It looks like you already placed an order a moment ago. Your order
                                 is on its way! Check WhatsApp for your order status.
                             </p>
+                            {duplicateLastOrder && (
+                                <div className="bg-white/5 border border-white/10 rounded-2xl p-4 mb-6 text-left space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-xs font-black tracking-widest text-white">
+                                            Order #{duplicateLastOrder.orderNumber}
+                                        </span>
+                                        <span className="font-black text-white">
+                                            ₹{duplicateLastOrder.finalTotal}
+                                        </span>
+                                    </div>
+                                    {(duplicateLastOrder.items || []).map((item, idx) => (
+                                        <div key={idx} className="flex items-start gap-2 text-xs">
+                                            <span className="font-bold text-gray-500 shrink-0">
+                                                {item.quantity}×
+                                            </span>
+                                            <span className="text-gray-200">
+                                                {item.name}
+                                                {item.restaurantName
+                                                    ? ` · ${item.restaurantName}`
+                                                    : ""}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                             <div className="flex flex-col gap-3">
-                                <a
-                                    href={`https://wa.me/${foodDeliveryNumber}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 shadow-lg"
-                                >
-                                    <svg
-                                        className="w-5 h-5"
-                                        fill="currentColor"
-                                        viewBox="0 0 24 24"
-                                    >
-                                        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-                                    </svg>
-                                    View Order on WhatsApp
-                                </a>
+                                {duplicate.cancelable &&
+                                    duplicateLastOrder &&
+                                    (duplicateLastOrder.flow === "direct" ? (
+                                        <button
+                                            onClick={() => void handleCancelDuplicate()}
+                                            className="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 shadow-lg"
+                                        >
+                                            Cancel this order
+                                        </button>
+                                    ) : (
+                                        <a
+                                            href={`https://wa.me/${duplicateLastOrder?.number || foodDeliveryNumber}?text=${encodeURIComponent(
+                                                `I would like to cancel my order${duplicateLastOrder?.orderNumber ? ` ${duplicateLastOrder.orderNumber}` : ""}.`
+                                            )}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 shadow-lg"
+                                        >
+                                            Cancel via WhatsApp
+                                        </a>
+                                    ))}
                                 <button
-                                    onClick={() => setShowDuplicateModal(false)}
+                                    onClick={() => {
+                                        setShowDuplicateModal(false);
+                                        setDuplicate(null);
+                                    }}
                                     className="w-full bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white font-bold py-3 rounded-xl border border-white/10 transition-all active:scale-95"
                                 >
                                     Dismiss

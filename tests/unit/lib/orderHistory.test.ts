@@ -8,6 +8,8 @@ import {
     customerStatusLabel,
     totalSpent,
     resolveReorderItems,
+    filterOrdersByStatus,
+    ORDER_STATUS_FILTERS,
 } from "../../../lib/orderHistory";
 
 const item = (overrides = {}) => ({
@@ -180,6 +182,64 @@ describe("customerStatusLabel", () => {
     it("falls back rather than showing a raw enum", () => {
         expect(customerStatusLabel("something_new")).toBe("Placed");
         expect(customerStatusLabel(undefined)).toBe("Placed");
+    });
+});
+
+describe("filterOrdersByStatus", () => {
+    it("keeps every order when no status is selected", () => {
+        const orders = [
+            order({ id: "a", status: "placed" }),
+            order({ id: "b", status: "payment_submitted" }),
+        ];
+
+        expect(filterOrdersByStatus(orders)).toEqual(orders);
+        expect(filterOrdersByStatus(orders, null)).toEqual(orders);
+        expect(filterOrdersByStatus(orders, undefined)).toEqual(orders);
+    });
+
+    it("keeps every order when the filter is 'all'", () => {
+        const orders = [
+            order({ id: "a", status: "delivered" }),
+            order({ id: "b", status: "placed" }),
+        ];
+
+        expect(filterOrdersByStatus(orders, "all")).toEqual(orders);
+    });
+
+    it("keeps only the orders in the chosen status", () => {
+        const orders = [
+            order({ id: "a", status: "placed" }),
+            order({ id: "b", status: "payment_submitted" }),
+            order({ id: "c", status: "paid" }),
+        ];
+
+        expect(filterOrdersByStatus(orders, "payment_submitted").map((o) => o.id)).toEqual(["b"]);
+        expect(filterOrdersByStatus(orders, "paid").map((o) => o.id)).toEqual(["c"]);
+    });
+
+    it("returns nothing for an unknown status", () => {
+        expect(filterOrdersByStatus([order()], "not_a_status")).toEqual([]);
+    });
+});
+
+describe("ORDER_STATUS_FILTERS", () => {
+    it("starts with an 'all' option before the real statuses", () => {
+        expect(ORDER_STATUS_FILTERS[0]).toEqual({ value: "all", label: "All" });
+        expect(ORDER_STATUS_FILTERS.length).toBeGreaterThan(1);
+    });
+
+    it("offers the placement and payment statuses with friendly labels", () => {
+        expect(ORDER_STATUS_FILTERS).toEqual(
+            expect.arrayContaining([
+                { value: "placed", label: "Placed" },
+                { value: "payment_submitted", label: "Verifying payment" },
+            ])
+        );
+    });
+
+    it("does not repeat any label across the real statuses", () => {
+        const labels = ORDER_STATUS_FILTERS.slice(1).map((f) => f.label);
+        expect(new Set(labels).size).toBe(labels.length);
     });
 });
 

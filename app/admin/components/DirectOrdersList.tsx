@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { getDownloadURL, ref } from "firebase/storage";
 import { Ban, Check, ExternalLink, Loader2, Phone, Timer, X } from "lucide-react";
 import toast from "react-hot-toast";
@@ -9,8 +9,13 @@ import { storage, db } from "@/lib/firebase";
 import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { displayOrderNumber } from "@/lib/formatters";
 import { formatDeliverySlot } from "@/lib/preOrderSlots";
-import { customerStatusLabel } from "@/lib/orderHistory";
+import {
+    customerStatusLabel,
+    filterOrdersByStatus,
+    ORDER_STATUS_FILTERS,
+} from "@/lib/orderHistory";
 import { flowErrorMessage, sendOrderEvent } from "@/lib/directOrders";
+import CustomSelect from "@/app/components/CustomSelect";
 import ConfirmModal from "@/app/components/ConfirmModal";
 import type { FlowEvent } from "@/functions/src/order-flow";
 import type { LegStatus, Order } from "@/lib/types";
@@ -39,15 +44,34 @@ const minutesSince = (value: unknown): number | null => {
 };
 
 export default function DirectOrdersList({ orders }: { orders: Order[] }) {
-    const sorted = [...orders].sort((a, b) => Number(needsAdmin(b)) - Number(needsAdmin(a)));
-    if (sorted.length === 0) {
-        return <p className="text-center text-gray-500 text-sm py-16">No in-app orders today.</p>;
-    }
+    const [statusFilter, setStatusFilter] = useState("all");
+
+    const sorted = useMemo(() => {
+        const filtered = filterOrdersByStatus(orders, statusFilter);
+        return [...filtered].sort((a, b) => Number(needsAdmin(b)) - Number(needsAdmin(a)));
+    }, [orders, statusFilter]);
+
+    const statusLabel = (value: string) =>
+        ORDER_STATUS_FILTERS.find((f) => f.value === value)?.label ?? value;
+
     return (
         <div className="grid gap-6">
-            {sorted.map((order) => (
-                <DirectOrderAdminCard key={order.id} order={order} />
-            ))}
+            <CustomSelect
+                options={ORDER_STATUS_FILTERS}
+                value={statusFilter}
+                onChange={(v) => setStatusFilter(v)}
+                placeholder="Filter by status"
+                className="max-w-xs"
+            />
+            {sorted.length === 0 ? (
+                <p className="text-center text-gray-500 text-sm py-16">
+                    {statusFilter && statusFilter !== "all"
+                        ? `No in-app orders with status "${statusLabel(statusFilter)}".`
+                        : "No in-app orders today."}
+                </p>
+            ) : (
+                sorted.map((order) => <DirectOrderAdminCard key={order.id} order={order} />)
+            )}
         </div>
     );
 }

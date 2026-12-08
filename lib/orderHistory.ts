@@ -70,6 +70,34 @@ export const CUSTOMER_STATUS_LABELS: Record<string, string> = {
 export const customerStatusLabel = (status: string | undefined): string =>
     CUSTOMER_STATUS_LABELS[status as string] || "Placed";
 
+/**
+ * Admin-facing status filter options for the Live Orders in-app list: "all" first,
+ * then every status, each with a distinct label.
+ */
+export const ORDER_STATUS_FILTERS: { value: string; label: string }[] = [
+    { value: "all", label: "All" },
+    { value: "placed", label: "Placed" },
+    { value: "awaiting_restaurants", label: "Waiting for restaurant" },
+    { value: "awaiting_customer", label: "Action needed" },
+    { value: "awaiting_payment", label: "Ready to pay" },
+    { value: "payment_submitted", label: "Verifying payment" },
+    { value: "paid", label: "Payment verified" },
+    { value: "ready_for_delivery", label: "Ready for delivery" },
+    { value: "picked_up", label: "Picked up" },
+    { value: "delivered", label: "Delivered" },
+    { value: "cancelled", label: "Cancelled" },
+    { value: "confirmed", label: "Confirmed" },
+    { value: "viewed", label: "Being prepared" },
+    { value: "out_of_stock", label: "Out of stock" },
+    { value: "oos_acknowledged", label: "Out of stock acknowledged" },
+];
+
+/** Keeps only the orders in the given status; `all` (or a blank value) keeps everything. */
+export const filterOrdersByStatus = <O extends OrderLike>(
+    orders: O[] = [],
+    status?: string | null
+): O[] => (!status || status === "all" ? orders : orders.filter((o) => o.status === status));
+
 /** An order still moving through the pipeline, as opposed to history. */
 export const isActiveOrder = (order: OrderLike | null | undefined): boolean =>
     !CLOSED_STATUSES.has(order?.status);

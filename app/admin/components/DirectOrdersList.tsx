@@ -44,11 +44,51 @@ const minutesSince = (value: unknown): number | null => {
     return date ? Math.floor((Date.now() - date.getTime()) / 60000) : null;
 };
 
+function isSameDay(a: Date, b: Date) {
+    return a.toDateString() === b.toDateString();
+}
+
+function toDate(v: unknown): Date | null {
+    if (!v) return null;
+    if (v instanceof Date) return v;
+    if (typeof v === "number") return new Date(v);
+    if (typeof v === "string") {
+        const d = new Date(v);
+        return isNaN(d.getTime()) ? null : d;
+    }
+    const t = (v as { toDate?: () => Date }).toDate?.();
+    if (t) return t;
+    const seconds =
+        (v as { seconds?: number; _seconds?: number } | undefined)?.seconds ??
+        (v as { _seconds?: number } | undefined)?._seconds;
+    if (typeof seconds === "number") return new Date(seconds * 1000);
+    return null;
+}
+
 export default function DirectOrdersList({ orders }: { orders: Order[] }) {
     const [statusFilter, setStatusFilter] = useState("all");
+    const [date, setDate] = useState(() => {
+        const d = new Date();
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const dd = String(d.getDate()).padStart(2, "0");
+        return `${yyyy}-${mm}-${dd}`;
+    });
+    const [dateText, setDateText] = useState(() => {
+        const d = new Date();
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        return `${dd}-${mm}-${yyyy}`;
+    });
 
     const sorted = useMemo(() => {
-        const filtered = filterOrdersByStatus(orders, statusFilter);
+        const day = new Date(date + "T00:00:00");
+        const dateFiltered = orders.filter((o) => {
+            const c = toDate(o.createdAt);
+            return c ? isSameDay(c, day) : false;
+        });
+        const filtered = filterOrdersByStatus(dateFiltered, statusFilter);
         const toTime = (o: Order) =>
             (o.updatedAt as { toDate?: () => Date } | undefined)?.toDate?.()?.getTime?.() ??
             (o.updatedAt instanceof Date ? (o.updatedAt as Date).getTime() : 0) ??
@@ -60,13 +100,31 @@ export default function DirectOrdersList({ orders }: { orders: Order[] }) {
             if (admin !== 0) return admin;
             return toTime(b) - toTime(a);
         });
-    }, [orders, statusFilter]);
+    }, [orders, statusFilter, date]);
 
     const statusLabel = (value: string) =>
         ORDER_STATUS_FILTERS.find((f) => f.value === value)?.label ?? value;
 
     return (
         <div className="grid gap-6">
+            <div className="flex items-center gap-3">
+                <label className="text-sm text-gray-400">Date</label>
+                <input
+                    type="text"
+                    placeholder="DD-MM-YYYY"
+                    value={dateText}
+                    onChange={(e) => {
+                        setDateText(e.target.value);
+                        const v = e.target.value;
+                        const m = v.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+                        if (m) {
+                            const [, dd, mm, yyyy] = m;
+                            setDate(`${yyyy}-${mm}-${dd}`);
+                        }
+                    }}
+                    className="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-white text-sm"
+                />
+            </div>
             <CustomSelect
                 options={ORDER_STATUS_FILTERS}
                 value={statusFilter}
@@ -78,7 +136,7 @@ export default function DirectOrdersList({ orders }: { orders: Order[] }) {
                 <p className="text-center text-gray-500 text-sm py-16">
                     {statusFilter && statusFilter !== "all"
                         ? `No in-app orders with status "${statusLabel(statusFilter)}".`
-                        : "No in-app orders today."}
+                        : "No in-app orders for this day."}
                 </p>
             ) : (
                 sorted.map((order) => <DirectOrderAdminCard key={order.id} order={order} />)

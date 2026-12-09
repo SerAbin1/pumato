@@ -572,7 +572,7 @@ export default function OrdersTab({
         return !!c && c.toDateString() === todayStr;
     };
     const tabCounts = {
-        inapp: directOrders.length + preOrders.length,
+        inapp: directOrders.filter(isToday).length + preOrders.filter(isToday).length,
         breakdown: [...orders, ...inProgressOrders, ...pastOrders, ...directOrders].filter(
             (o) => isToday(o) && o.status === "delivered"
         ).length,

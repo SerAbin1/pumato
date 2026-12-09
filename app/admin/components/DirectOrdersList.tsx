@@ -2,13 +2,14 @@
 
 import { useState, useMemo } from "react";
 import { getDownloadURL, ref } from "firebase/storage";
-import { Ban, Check, ExternalLink, Loader2, Phone, Timer, X } from "lucide-react";
+import { Ban, Check, ExternalLink, Loader2, MessageCircle, Phone, Timer, X } from "lucide-react";
 import toast from "react-hot-toast";
 
 import { storage, db } from "@/lib/firebase";
 import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { displayOrderNumber } from "@/lib/formatters";
 import { formatDeliverySlot } from "@/lib/preOrderSlots";
+import { formatAdminOrderMessage } from "@/lib/whatsapp";
 import {
     customerStatusLabel,
     filterOrdersByStatus,
@@ -48,7 +49,17 @@ export default function DirectOrdersList({ orders }: { orders: Order[] }) {
 
     const sorted = useMemo(() => {
         const filtered = filterOrdersByStatus(orders, statusFilter);
-        return [...filtered].sort((a, b) => Number(needsAdmin(b)) - Number(needsAdmin(a)));
+        const toTime = (o: Order) =>
+            (o.updatedAt as { toDate?: () => Date } | undefined)?.toDate?.()?.getTime?.() ??
+            (o.updatedAt instanceof Date ? (o.updatedAt as Date).getTime() : 0) ??
+            (o.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.getTime?.() ??
+            (o.createdAt instanceof Date ? (o.createdAt as Date).getTime() : 0) ??
+            0;
+        return [...filtered].sort((a, b) => {
+            const admin = Number(needsAdmin(b)) - Number(needsAdmin(a));
+            if (admin !== 0) return admin;
+            return toTime(b) - toTime(a);
+        });
     }, [orders, statusFilter]);
 
     const statusLabel = (value: string) =>
@@ -287,6 +298,17 @@ function DirectOrderAdminCard({ order }: { order: Order }) {
                             Mark ready
                         </button>
                     )}
+                    <a
+                        href={`https://wa.me/${(() => {
+                            const d = order.phone.replace(/\D/g, "");
+                            return d.length === 10 ? "91" + d : d;
+                        })()}?text=${formatAdminOrderMessage(order)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="bg-green-600/10 hover:bg-green-600/20 border border-green-500/20 text-green-400 font-bold py-2 px-4 rounded-xl text-sm flex items-center justify-center gap-2"
+                    >
+                        <MessageCircle size={14} /> WhatsApp customer
+                    </a>
                     {!FINISHED.includes(order.status) && (
                         <button
                             disabled={busy}

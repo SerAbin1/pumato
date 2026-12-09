@@ -112,6 +112,7 @@ export interface OrderHelpLine {
 }
 
 export interface OrderHelpOrder {
+    name?: string;
     orderNumber?: string;
     id?: string;
     status?: string;
@@ -160,6 +161,49 @@ export const formatOrderHelpMessage = (order: OrderHelpOrder): string => {
     }
 
     message += `\nPlease help me with this order.`;
+
+    return encodeURIComponent(message);
+};
+
+/**
+ * Formats an order into a prefilled message for an admin reaching out to a
+ * customer on WhatsApp. Slightly different tone from the customer-facing help
+ * message.
+ * @returns URL encoded WhatsApp message string
+ */
+export const formatAdminOrderMessage = (order: OrderHelpOrder): string => {
+    const { campus, address, items = [], name } = order as OrderHelpOrder & { name?: string };
+
+    let message = `Hi${name ? ` ${name}` : ""}! Regarding your order 🍅\n\n`;
+    message += `*Order No: ${displayOrderNumber(order)}*\n`;
+    message += `Status: ${customerStatusLabel(order.status)}\n`;
+
+    if (items.length > 0) {
+        message += `\n*Order Details:*\n`;
+        items.forEach((item, index) => {
+            let label = item.name;
+            if (item.variant?.name) label += ` (${item.variant.name})`;
+            if (item.addons && item.addons.length > 0) {
+                label += ` + ${item.addons.map((a) => a.name).join(", ")}`;
+            }
+            message += `${index + 1}. ${label} x ${item.quantity}`;
+            if (item.restaurantName) message += ` - ${item.restaurantName}`;
+            message += `\n`;
+        });
+        message += `\n*Total: ₹${order.finalTotal ?? 0}*\n`;
+    }
+
+    if (campus || address) {
+        message += `\n*Delivery:*\n`;
+        if (campus) message += `Campus: ${campus}\n`;
+        if (address) message += `Address: ${address}\n`;
+    }
+
+    if (order.deliverySlot) {
+        message += `*Delivery Slot: ${formatDeliverySlot(order.deliverySlot)}*\n`;
+    }
+
+    message += `\nPlease reply here so we can assist you with this order.`;
 
     return encodeURIComponent(message);
 };

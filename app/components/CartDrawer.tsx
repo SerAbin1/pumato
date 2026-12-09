@@ -98,6 +98,7 @@ export default function CartDrawer() {
     const [isApplying, setIsApplying] = useState(false);
     const [checkoutError, setCheckoutError] = useState<string | null>(null);
     const [showDuplicateModal, setShowDuplicateModal] = useState(false);
+    const [skipDuplicateGuard, setSkipDuplicateGuard] = useState(false);
     const [duplicate, setDuplicate] = useState<{
         lastOrder: unknown;
         cancelable: boolean;
@@ -228,11 +229,29 @@ export default function CartDrawer() {
     };
 
     const handleCheckout = async () => {
+        const skip = skipDuplicateGuard;
+        if (skip) setSkipDuplicateGuard(false);
         let lastOrder: unknown = null;
-        try {
-            lastOrder = JSON.parse(localStorage.getItem("pumato_last_order") || "null");
-        } catch (err) {
-            console.warn("localStorage error (duplicate order guard):", err);
+        if (!skip) {
+            try {
+                lastOrder = JSON.parse(localStorage.getItem("pumato_last_order") || "null");
+            } catch (err) {
+                console.warn("localStorage error (duplicate order guard):", err);
+            }
+        }
+
+        // A cancelled order is not a duplicate — drop the guard for it.
+        const lastRec = (lastOrder ?? null) as { flow?: string; orderId?: string } | null;
+        if (lastRec?.flow === "direct" && lastRec.orderId && authUser?.uid) {
+            try {
+                const orders = await fetchUserOrders(authUser.uid);
+                const previous = orders.find((o) => o.id === lastRec.orderId);
+                if (previous?.status === "cancelled") {
+                    lastOrder = null;
+                }
+            } catch (err) {
+                console.warn("duplicate guard order lookup failed:", err);
+            }
         }
 
         const plan = planCheckout({
@@ -1321,8 +1340,20 @@ export default function CartDrawer() {
                                     ))}
                                 <button
                                     onClick={() => {
+                                        setSkipDuplicateGuard(true);
                                         setShowDuplicateModal(false);
                                         setDuplicate(null);
+                                        void handleCheckout();
+                                    }}
+                                    className="w-full bg-white/10 hover:bg-white/20 text-white font-bold py-3 rounded-xl border border-white/10 transition-all active:scale-95"
+                                >
+                                    Proceed anyway
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        setShowDuplicateModal(false);
+                                        setDuplicate(null);
+                                        setSkipDuplicateGuard(false);
                                     }}
                                     className="w-full bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white font-bold py-3 rounded-xl border border-white/10 transition-all active:scale-95"
                                 >
